@@ -43,6 +43,7 @@
 | F12-T14af | ✅ | **ayrışmış (NFD) Türkçe harf hem aramada hem alıntı doğrulamasında** (T14ac/T14ad'ın Unicode yazım karşılığı): LaTeX/Word kaynaklı PDF'ler `ş`yi `s`+`U+0327` (sedil), `ğ`yi `g`+`U+0306` (breve), `ö`/`ü`yü taban+`U+0308`, `İ`yi `I`+`U+0307` olarak **iki kod noktasıyla** yazar; FTS aday üretiyordu ama doğrulayıcı harf harf karşılaştırdığı ve belirteç ayırıcısı birleşen işareti gördüğü için `Tam`/`İfade` kipinde sessiz **0 sonuç**, alıntı doğrulamasında üç yolda `not_found` vardı. Tek tablo `dim_evidence::compose_turkish` (kapalı: yalnız beş işaret + Türkçe tabanlar); yeni `decomposed` katmanı (`exact → whitespace → invisible → decomposed → ligature → apostrophe → turkish_fold → dehyphenated`) görünmezleri de yok sayar, harf kimliğini korur (`ü` ≠ `ö`), `turkish_fold`dan güçlüdür. Arama tarafında `fold_ws`, belirteç üretimi/sınırı ve `dim_evidence::normalize` aynı tabloyu okur — ikinci eşleme yok; konum **kaynak aralığıdır** (ş = 2 kod noktası: 8/10), iki yön simetrik; dilim öncesi satırlar yeniden ayrıştırma istemez. Eşleşme `exact` sayılmaz ve anchor'a **bağlanmaz**; arayüzde "ayrışmış harf (Unicode)" etiketi ve bağlanamama nedeni. Şema (v68) ve kalıcı yazma değişmedi (2026-11-28) |
 | F12-T14ag | ✅ | **ayrışmış (NFD) Türkçe harfte konum kaynak aralığı birleşen işareti kapsar** (T14af dürüst sınırı (d) kapandı): `MappedText` yalnız taban indeksini (`map`) taşıyordu, eşleşme ayrışmış harfle **bittiğinde** bitiş `map[last] + 1` birleşen işareti kaçırıyordu — `“kira bedelş”` alıntısı 12 karakterlik kaynakta **11** gösteriliyordu; aynı sınıf belirteç köprüsünde ve `citation_context` diliminde de vardı. Her çıktı karakterinin **kaynak kümesi bitişi** tek vektörde (`ends`) ve tek yardımcıda (`mapped_text`) `compose_turkish` tablosundan üretilir — ikinci eşleme yok, kaynak bir kez toplanır (O(n²) yok: 4M karakterlik kütüphane bütçesi testi 3,40 s). Üç konum üreticisi (`source_span`, `locate_token_sequence`, `mapped_span`) bitişi `ends`den okur; NFC harfte fazladan uzunluk yok, sondaki satır sonu yutulmaz (negatif kontroller). Şema (v68) ve arayüz değişmedi (2026-11-28) |
 | F12-T14ah | ✅ | **konum aralığı birleşen işaret ailesinin tamamını kapsar** (T14ag dürüst sınırları (b) ve (c) kapandı): küme kuralı yalnız `compose_turkish` tablosunun **beş** işaretini biliyordu — Türkçe olmayan aksanla (`s`+`U+0301`) ya da aynı harften sonra gelen ikinci işaretle biten eşleşmede kaynak aralığı **1 eksik** çıkıyordu (`bedels` 6 yerine 7 olmalıydı); ayrıca **alıntı** yolunun birebir katmanı uzunluğu `alıntı.chars().count()` diye hesaplıyordu (kuralın **dördüncü kopyası**: `scan_quote_tier` + `scan_page_break_tier`). Yeni `dim_evidence::is_combining_mark` **kapalı blok ailesi** (Latin/Grek/Kiril diyakritikleri, İbrani/Arap/Süryani/Thaana/NKo/Devanagari **Mn** + dört combining bloğu; **Mc** ve biçim karakterleri dışarıda); `MappedText.ends` her birleşen işarette ilerler, `mapped_span` eşleşme metnin ortasında bitse de `max(sonraki başlangıç, küme sonu)` okur ve yeni `extend_over_cluster` birebir katmanlarla (arama + alıntı, tek sayfa + sayfa sınırı) **tek** kuralı paylaşır. Hükümler değişmedi (yalnız uzunluk); NFC harfte fazladan uzunluk yok, virgül/ZWSP kümeye girmez (negatif kontroller). Şema (v68) ve arayüz değişmedi (2026-11-28) |
+| F12-T14ai | ✅ | **kalan iki konum katmanı kaynak aralığından okur** (T14ah sonrası son kopyalar): `locate_in_text_plain`in **boşluk katlama** katmanı uzunluğu katlanmış metinden (`extend_over_cluster(&haystack.text, …)`), **harf katlama** katmanı iğnenin sadeleştirilmiş karakter sayısından alıyordu — kaynakta `\n`+boşluk iki karakter tek boşluğa katlanınca `kira bedelini` eşleşmesi 14 yerine **13** (son harf vurgudan düşüyordu), `I`→`i` katlaması katlanmış boşlukla birleşince 12 yerine **10**, NFD son harfte birleşen işaret aralık dışında kalıyordu. İki katman da artık `mapped_span` okur (`map` başlangıcı + `ends` küme bitişi); kullanılmayan `mapped_start` silindi — konumlayıcıda kaynak dışı uzunluk kopyası kalmadı. Kipler/hükümler değişmedi (yalnız `matchStart`/`matchLength`). Şema (v68) ve arayüz değişmedi (2026-11-28) |
 
 ## F12-T11 — kaynak kullanım koşulu ve korpus dağıtım kapısı
 
@@ -3480,3 +3481,70 @@ yalnız *aralık* doğruluğunu kapatır; (d) hükümler değişmedi (`exact`/`n
 aynı), yalnız `charEnd` uzar; (e) `source_text` artık kaynak kümeden dilimlenir
 (işaret dahil); (f) eşleşme **metin eşleşmesi**, anlam değil; rapor kalıcı değil;
 (g) gerçek Tauri penceresi + görsel QA **insan bekliyor**.
+
+## F12-T14ai — kalan iki konum katmanı kaynak aralığından okur (2026-11-28)
+
+**Kapanan sınır (T14ah sonrası kalan iki kopya).** T14ah kapandığında
+`locate_in_text_plain` içinde uzunluğu hâlâ **sadeleştirilmiş** koordinatta
+üreten iki katman kalmıştı:
+
+1. **Boşluk katlama** (`collapse_ws_with_map`): uzunluk
+   `extend_over_cluster(&haystack.text, at_chars, wanted_chars)` ile katlanmış
+   metinden alınıyordu. Kaynakta `\n` + boşluk gibi **iki** karakter tek
+   boşluğa katlanınca aralık kısa kalıyordu — `Karar kira\n bedelini ödedi.`
+   metninde `kira bedelini` eşleşmesi 14 yerine **13** gösteriliyor, son harf
+   (`i`) vurgudan düşüyordu (kırmızı-önce: `left: Some((6, 13))`, beklenen
+   `Some((6, 14))`).
+2. **Harf katlama** (`turkish_fold_with_map`): uzunluk
+   `wanted.text.chars().count()` — iğnenin **sadeleştirilmiş** karakter
+   sayısıydı. `I`→`i` harf katlaması katlanmış boşlukla birleşince
+   (`KARAR\n  KIRA bedeli` ↔ `karar kira`) kaynak 12 yerine **10** gösteriliyor,
+   ayrışmış (NFD) son harfte birleşen işaret aralıktan düşüyordu
+   (`KIRA bedels`+`U+0327` ↔ `kira bedels`: 12 yerine **11**).
+
+**Kural.** İki katman da uzunluğu **kaynak aralığından** okur:
+`mapped_span(&haystack, at, wanted.text.len())`. `map` eşleşmenin kaynak
+başlangıcını, `ends` son çıktı karakterinin **kaynak küme bitişini** verir;
+T14ad'ın görünmez-dahil, T14ag/T14ah'ın birleşen-işaret kuralları aynı yerden
+gelir — ikinci eşleme yok. Bununla `locate_in_text_plain` içinde kaynak dışı
+uzunluk üreten kopya kalmadı; kullanılmayan `mapped_start` yardımcısı silindi
+(ölü kod yok). Kipler, eşleşme kümeleri ve hükümler değişmedi; yalnız
+`matchStart`/`matchLength` ve snippet penceresi doğru kaynak aralığını görür.
+
+**Testler/yerel:** Yeni test `precedents::tests::
+folded_position_layers_report_the_source_span` (4 assert: katlanmış boşluk
+14, harf katlama + katlanmış boşluk 12, harf katlama + NFD son harf 12, tek
+boşluklu negatif kontrol 13). Kırmızı-önce **1/1 KIRMIZI**
+(`scratch/dim-t14ai-red.log`). Modül filtreleri: `precedents` **73**,
+`intext_quotes` **116**, `parsing` **67 passed · 1 ignored**.
+`clippy -p dim-storage -p dim-evidence --all-targets -- -D warnings` ve iki
+manifest `cargo fmt --check` temiz; biçim yalnız kendi dosyama uygulandı.
+
+**Kapı (`scratch/dim-t14ai-gate.py`, log `dim-t14ai-gate.log`):** taban YEŞİL;
+**3/3 KANIT · YEŞİL 0** — M1 boşluk katlama katmanı sadeleştirilmiş uzunluğa
+döner, M2 harf katlama katmanı iğne uzunluğuna döner, M3 `mapped_span` bitişi
+bir karakter taşırır (gevşetme negatifi); hedef test adı ve assert mesajı her
+satırda logda, geri yazım sha256 **birebir** (`c44efd29…`).
+
+**Tam paket:** **880 passed · 1 ignored · 932,04 s**
+(`scratch/dim-t14ai-libtest.log`; lib 880 + entegrasyon binleri ayrıca yeşil,
+toplam 900 passed · 15 ignored · 0 failed; ağaçta başka ajanın commit'siz 2 testi
+→ CI **878** beklenir).
+
+**CI (ölçüldü):** kod `05df5b1` (1 dosya, **+56/−21**) → run **`46181874815`
+10/10 YEŞİL** — `dim-storage` **878** iki OS'ta (`1 ignored`): macos-15
+**546,17 s** / ubuntu-latest **1.295,80 s** (877 → 878 = bu dilimin 1 testi;
+yerel 880 farkı: ağaçtaki başka ajanın commit'siz 2 testi); `arayüz` 67 dosya /
+**1503** test, paket `index-DIpL4GfO.js` **734,84 kB** / gzip **194,93 kB**
+(değişmedi — arayüz kodu değişmedi); masaüstü kabuk, windows güvenli depo 30,
+SBOM, sözleşmeler, belge worker'ı, sürüm paketi manifesti, kaynak arşivi yeşil.
+
+**Dürüst sınırlar:** (a) düzeltme **aralık** doğruluğudur — eşleşme kümeleri,
+kipler ve hükümler değişmedi, yalnız `charEnd`/`matchLength` kaynağı doğru
+gösterir; (b) boşluk katlama runu `map` üzerinden bütünüyle kapsanır, ama
+katlanmış **tek** boşluğun kaynakta kaç karakter olduğu ayrı bir alan olarak
+raporlanmaz (aralık doğrudur); (c) bu bir **metin aralığı** kuralıdır, Unicode
+grapheme-cluster segmentation değildir; (d) kapsam yalnız konumlayıcının iki
+katmanı — tire/ligatür/kesme işareti katmanları zaten `mapped_span` okuyordu
+(T14u/T14ab/T14r), değişmedi; (e) eşleşme **metin eşleşmesi**, anlam değil;
+rapor kalıcı değil; (f) gerçek Tauri penceresi + görsel QA **insan bekliyor**.
