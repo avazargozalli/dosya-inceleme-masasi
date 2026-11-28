@@ -41,6 +41,7 @@
 | F12-T14ae | ✅ | **arama aday ifadesinde üç satır sonu bölünmesi** (T14y dürüst sınırı (a) kapandı): dar sütunlu tablo/dipnot metni bir kelimeyi **üç** satır sonuyla dörde bölebilir (`be-\ndel-\nli-\nni`); FTS dört ham belirteç indeksler, tek/çift bölünme alternatifleri satırı aday yapmadığı için `İfade`/`Esnek` kipinde sessiz **0 sonuç** vardı. Artık üç bölünme de adaydır (dört parça, `NEAR` payı 4): ayrı ve küçük bütçe (**8**), **dengeli** bölünmeler önce (sözlüksel sıra bütçeyi `b|e|d|ellini` gibi tek harfli parçalara harcıyordu — ölçüldü, gerçek bölünme hiç aday olmuyordu), yalnız **4–40** karakterlik belirteçlerde. Hükmü yine `SearchMatcher` verir: paragraf ayrımı, gerçek tire ve boşluk eşleşmez; `Tam` noktalamaya duyarlı kalır. Ölçülen maliyet (debug): aday ifadesi 2.851 → **3.761 B**, FTS sayım p50 7,33 → 9,16 ms, sayfa p50 +~%35. Şema (v68) ve arayüz değişmedi (2026-11-27) |
 | F12-T14ad | ✅ | **alıntı doğrulamasında görünmez biçim karakteri katmanı** (T14ac'ın alıntıdaki karşılığı): PDF/DOCX metin katmanı ve panodan kopyalama kelimenin **içine** yumuşak tire (`U+00AD`), ZWSP (`U+200B`), ZWNJ/ZWJ (`U+200C`/`U+200D`), kelime birleştirici (`U+2060`) ya da BOM (`U+FEFF`) sokar; kullanıcı göremez, kaynak `kira bedel<ZWSP>ini` yazarken dilekçe `kira bedelini` yazar → metin içi alıntı, emsal ve kütüphane doğrulaması üç yolda `not_found` düşüyordu. Yeni `invisible` katmanı (`exact → whitespace → invisible → ligature → apostrophe → turkish_fold → dehyphenated`) yalnız bu aileyi yok sayar, harfleri korur; harf/ligatür/kesme/tire katmanları da ayıklar, alıntı iğnesi de; konum **kaynak aralığıdır** (görünmez uzunluğa dahil: 26/25), eşleşme `exact` sayılmaz ve anchor'a **bağlanmaz**. Gerçek boşluk ve aile dışı Cf (`U+061C`) yok sayılmaz (negatif kontrol); aynı görünmez karakteri taşıyan alıntı yine `exact`. Arayüzde "görünmez biçim karakteri" etiketi. Şema (v68) ve kalıcı yazma değişmedi (2026-11-28) |
 | F12-T14af | ✅ | **ayrışmış (NFD) Türkçe harf hem aramada hem alıntı doğrulamasında** (T14ac/T14ad'ın Unicode yazım karşılığı): LaTeX/Word kaynaklı PDF'ler `ş`yi `s`+`U+0327` (sedil), `ğ`yi `g`+`U+0306` (breve), `ö`/`ü`yü taban+`U+0308`, `İ`yi `I`+`U+0307` olarak **iki kod noktasıyla** yazar; FTS aday üretiyordu ama doğrulayıcı harf harf karşılaştırdığı ve belirteç ayırıcısı birleşen işareti gördüğü için `Tam`/`İfade` kipinde sessiz **0 sonuç**, alıntı doğrulamasında üç yolda `not_found` vardı. Tek tablo `dim_evidence::compose_turkish` (kapalı: yalnız beş işaret + Türkçe tabanlar); yeni `decomposed` katmanı (`exact → whitespace → invisible → decomposed → ligature → apostrophe → turkish_fold → dehyphenated`) görünmezleri de yok sayar, harf kimliğini korur (`ü` ≠ `ö`), `turkish_fold`dan güçlüdür. Arama tarafında `fold_ws`, belirteç üretimi/sınırı ve `dim_evidence::normalize` aynı tabloyu okur — ikinci eşleme yok; konum **kaynak aralığıdır** (ş = 2 kod noktası: 8/10), iki yön simetrik; dilim öncesi satırlar yeniden ayrıştırma istemez. Eşleşme `exact` sayılmaz ve anchor'a **bağlanmaz**; arayüzde "ayrışmış harf (Unicode)" etiketi ve bağlanamama nedeni. Şema (v68) ve kalıcı yazma değişmedi (2026-11-28) |
+| F12-T14ag | ✅ | **ayrışmış (NFD) Türkçe harfte konum kaynak aralığı birleşen işareti kapsar** (T14af dürüst sınırı (d) kapandı): `MappedText` yalnız taban indeksini (`map`) taşıyordu, eşleşme ayrışmış harfle **bittiğinde** bitiş `map[last] + 1` birleşen işareti kaçırıyordu — `“kira bedelş”` alıntısı 12 karakterlik kaynakta **11** gösteriliyordu; aynı sınıf belirteç köprüsünde ve `citation_context` diliminde de vardı. Her çıktı karakterinin **kaynak kümesi bitişi** tek vektörde (`ends`) ve tek yardımcıda (`mapped_text`) `compose_turkish` tablosundan üretilir — ikinci eşleme yok, kaynak bir kez toplanır (O(n²) yok: 4M karakterlik kütüphane bütçesi testi 3,40 s). Üç konum üreticisi (`source_span`, `locate_token_sequence`, `mapped_span`) bitişi `ends`den okur; NFC harfte fazladan uzunluk yok, sondaki satır sonu yutulmaz (negatif kontroller). Şema (v68) ve arayüz değişmedi (2026-11-28) |
 
 ## F12-T11 — kaynak kullanım koşulu ve korpus dağıtım kapısı
 
@@ -3337,4 +3338,73 @@ kaynak harfi iki kod noktasıyla yazmıştır, gözle doğrulanmalıdır; (d) ko
 **kaynak aralığıdır**; alıntının son harfi metnin en sonundaysa aralık son
 işareti kaçırabilir (±1); (e) kısaltılmış (`…`) alıntıda ayrışmış fark `elided`
 etiketiyle raporlanır; (f) eşleşme **metin eşleşmesi**, anlam değil; rapor
+kalıcı değil; (g) gerçek Tauri penceresi + görsel QA **insan bekliyor**.
+
+## F12-T14ag — ayrışmış harfte kaynak aralığı birleşen işareti kapsar (2026-11-28)
+
+**Dilim (şema değişmedi — v68; okuma yolu; arayüz değişmedi; kalıcı yazma yok):**
+T14af ayrışmış (NFD) Türkçe harfi **eşleştirmeyi** öğretti, ama **konum** hesabı
+geride kaldı: `MappedText` yalnız `map` (her çıktı karakterinin kaynak **taban**
+indeksi) taşıyordu ve bitiş `map[last] + 1` diye hesaplanıyordu. Ayrışmış harf
+iki kod noktası olduğu için (`ş` = `s` + `U+0327`) eşleşme metnin/iğnenin
+**son** karakteriyle bittiğinde raporlanan kaynak aralığı birleşen işareti
+kaçırıyor, alıntı konumu bir karakter eksik çıkıyordu — T14af'ın dürüst sınırı
+(d): `“kira bedelş”` alıntısı 12 karakterlik kaynakta **11** gösteriliyordu.
+
+Kural: her çıktı karakterinin **kaynak kümesi bitişi** (hariç) tek vektörde
+(`MappedText::ends`) tutulur; küme kuralı **tek** tablodan gelir
+(`dim_evidence::compose_turkish`) — ikinci bir eşleme yoktur. Sekiz
+`*_with_map` üreticisi `MappedText`i artık tek yardımcıyla (`mapped_text`)
+kurar; kaynak karakterler **bir kez** toplanır, `input.chars().skip(start)`
+her çıktı karakteri için çağrılmaz (4M karakterlik kütüphane bütçesi testi
+bunu ölçer: **3,40 s**). Üç konum üreticisi bitişi `ends`den okur:
+`intext_quotes::source_span` (alıntı konumu), `precedents::locate_token_sequence`
+(belirteç köprüsü) ve `precedents::mapped_span` (eşleşme metnin sonundaysa
+`citation_context` dilimi). Negatif kontroller: birleşik (NFC) harfte fazladan
+uzunluk yok; sondaki satır sonu aralığa girmez; köprü bitişi bir ileri kaymaz.
+
+**Testler/yerel:** İki yeni test (kırmızı-önce **2/2 KIRMIZI**:
+`left Some((6, 6))` / `right Some((6, 7))` ve `11` / `12` —
+`scratch/dim-t14ag-red.log`): `decomposed_final_letter_of_a_quote_counts_the_mark_in_the_source_span`
+(alıntı konumu) ve `decomposed_final_letter_keeps_the_combining_mark_in_the_source_span`
+(dört konum: metin sonu, NFC negatifi, satır sonu, belirteç köprüsü). Modül
+filtreleri: `precedents` **68 passed**, `intext_quotes` **115 passed**;
+`clippy -p dim-storage --all-targets -- -D warnings` ve iki manifest
+`cargo fmt --check` temiz; kütüphane bütçesi testi **1 passed · 3,40 s**
+(maliyet regresyonu yok).
+
+**Kapı (devralınan ölçüm, sha256 birebir doğrulandı):**
+`scratch/dim-t14ag-gates.log` — **10/10 KANIT · YEŞİL 0 · ÖLÇÜLEMEDİ 0 ·
+EŞLEŞMEDİ 0**; taban YEŞİL; her mutantta hedef test adı logda; geri yazım
+`precedents.rs 92327217…` / `intext_quotes.rs 09d76373…` **birebir** — bu
+turda iki dosyanın sha256'sı logla **aynı** ölçüldü. Kapı betiği scratch'te
+kalmamış; bu turda üç değişiklik noktası için hedefli mutasyon doğrulaması
+yeniden koşuldu (aşağıda) — devralınan 10/10'un yerine değil, yanına.
+
+**Hedefli mutasyon (bu turda yeniden koşuldu):** üç nokta tek tek eski
+aritmetiğe (`map[last] + 1`) döndürüldü — (a) `source_span`, (b)
+`locate_token_sequence`, (c) `mapped_text` (`ends = start + 1`) — her birinde
+hedef test **KIRMIZI**, geri yazım sha256 **birebir**. SONUÇ: **3/3 KANIT**.
+
+**Dürüst not (devralma):** dilim 2026-11-28 05:09 koşusunda yazılmış, tam
+paket koşarken tur kesilmiş; kod + testler + kapı logu ağaçta kaldı. Bu turda
+önce sha256'lar kapı loguyla karşılaştırıldı, hedef testler yeşil ölçüldü,
+tam paket yeniden koşuldu; commit bu turda atıldı.
+
+**CI (ölçüldü):** kod `42683fb` (2 dosya, **+116/−25**) → run **`46159797701` 10/10
+YEŞİL** — `dim-storage` **875** iki OS'ta (`1 ignored` ölçüm testi): macos-15
+**886,73 s** / ubuntu-latest **666,34 s** (873 → 875 = bu dilimin 2 testi);
+`arayüz` 67 dosya / **1503** test, paket `index-DIpL4GfO.js` **734,84 kB** /
+gzip **194,93 kB** (değişmedi — arayüz kodu değişmedi); masaüstü kabuk, windows
+güvenli depo, SBOM, sözleşmeler, belge worker'ı, sürüm paketi manifesti, kaynak
+arşivi yeşil.
+
+**Dürüst sınırlar:** (a) düzeltme **aralık uzunluğudur** — eşleşme `exact`
+sayılmaz ve anchor'a **bağlanmaz** (T14af kararı aynen); (b) `ends` yalnız
+`compose_turkish` tablosunun kapalı kümesini bilir — Türkçe olmayan aksanlar
+(`s` + `U+0301`) birleşmez, aralık yine ±1 eksik kalabilir; (c) ardışık iki
+birleşen işaret (`ş` + ek) tek kümede kapanmaz — tablo tek işaret tanır;
+(d) konum **kaynak aralığıdır**, sorgu dizesinden uzun olabilir; (e) arayüz
+değişmedi — vurgu zaten `matchStart`/`matchLength`den çizilir, etiketler
+T14af'taki gibi kalır; (f) eşleşme **metin eşleşmesi**, anlam değil; rapor
 kalıcı değil; (g) gerçek Tauri penceresi + görsel QA **insan bekliyor**.
