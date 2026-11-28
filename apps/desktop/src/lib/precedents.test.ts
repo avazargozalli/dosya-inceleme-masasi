@@ -141,7 +141,7 @@ describe("alıntı doğrulama metni (F12-T05)", () => {
       verification({ state: "match", method: "decomposed", matchedStart: 8, occurrences: 1 }),
     );
     expect(decomposed).toContain("ayrışmış (NFD) Türkçe harf");
-    expect(decomposed).toContain("Birebir değil");
+    expect(decomposed).toContain("birebir değil");
     expect(decomposed).not.toContain("görünmez biçim karakteri");
     expect(quoteStateTone(verification({ state: "match", method: "decomposed" }))).toBe("warn");
   });

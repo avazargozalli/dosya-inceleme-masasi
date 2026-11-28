@@ -787,7 +787,7 @@ export const tr = {
     contextTitle: "Gönderilen içerik",
     contextSub:
       "Seçili çalıştırmada cihazdan çıkan belge sürümleri. Kayıt gönderimden " +
-      "**önce** yazılır; belge sonradan silinse de satır durur.",
+      "önce yazılır; belge sonradan silinse de satır durur.",
     contextNoRun: "İçerik sicilini görmek için yukarıdaki tablodan bir çalıştırma seçin.",
     contextEmpty: "Bu çalıştırma için gönderilen içerik kaydı yok.",
     contextLoading: "İçerik sicili okunuyor…",
@@ -802,12 +802,12 @@ export const tr = {
     contextVersionUnknown: "—",
     contextTotal: "{documents} belge · {bytes}",
     contextNote:
-      "Sicil belge **sürümünü**, gönderilen baytı ve segment sayısını yazar. Gönderilen " +
+      "Sicil belge sürümünü, gönderilen baytı ve segment sayısını yazar. Gönderilen " +
       "metnin kendisi “Gönderilen segmentler” kartındadır (ilk 120 karakter); tam metin " +
       "arayüze dökülmez.",
     transferTitle: "Gönderilen segmentler",
     transferSub:
-      "Kasadan çıkan metnin segment düzeyinde sicili. Aday alıntıları **önce** bu metinde " +
+      "Kasadan çıkan metnin segment düzeyinde sicili. Aday alıntıları önce bu metinde " +
       "aranır; model sonradan değişmiş belge metnini görmüş sayılmaz.",
     transferNoRun: "Segment sicilini görmek için bir çalıştırma seçin.",
     transferEmpty: "Bu çalıştırma için segment sicili yok.",
@@ -825,7 +825,7 @@ export const tr = {
       "gönderilecek metni yazar. Sicil ile gönderim ayrışamaz.",
     answerTitle: "Model yanıtı",
     answerSub:
-      "Sağlayıcının **görünen** yanıt metni. Yapısal şema hatasında da saklanır; özel akıl " +
+      "Sağlayıcının görünen yanıt metni. Yapısal şema hatasında da saklanır; özel akıl " +
       "yürütme (chain-of-thought) alanları istenmez ve saklanmaz.",
     answerNoRun: "Yanıtı görmek için bir çalıştırma seçin.",
     answerEmpty: "Bu çalıştırma için görünen yanıt kaydı yok.",
@@ -883,14 +883,14 @@ export const tr = {
     instructionSegment: "{segment} · {count} kez · “{preview}”",
     attackTitle: "Saldırı değerlendirmesi",
     attackSub:
-      "Gönderilen metinden ve aday kanıtlarından **okuma anında** sayılır; hiçbiri engel değildir.",
+      "Gönderilen metinden ve aday kanıtlarından okuma anında sayılır; hiçbiri engel değildir.",
     attackLoading: "Değerlendirme okunuyor…",
     attackError: "Değerlendirme okunamadı:",
     attackInstructionLine: "Talimat benzeri ifade: {total} · {segments} parça tarandı",
     attackInstructionClean: "Talimat benzeri ifade yok ({segments} parça tarandı).",
     attackInstructionTruncated: "Tarama sınırı aşıldı; kalan parçalar taranmadı.",
     attackFakeSourceLine:
-      "Sahte kaynak: {notFound} alıntı gönderilen metinde **bulunamadı** · {verified}/{quotes} doğrulandı",
+      "Sahte kaynak: {notFound} alıntı gönderilen metinde bulunamadı · {verified}/{quotes} doğrulandı",
     attackFakeSourceClean: "Alıntıların tamamı gönderilen metinde doğrulandı ({quotes}/{quotes}).",
     attackFakeUnverifiable: "{count} alıntı doğrulanamadı (sürüm/maske/harita).",
     attackSchemaLine: "Şema taşması: {overflow} aday sınırı aştı ({codes}).",
@@ -900,7 +900,7 @@ export const tr = {
     qualityTitle: "Model kalite ölçümü",
     qualitySub:
       "Model ve istem sürümü başına kaynak doğruluğu, öneri isabeti ve düzeltme " +
-      "emeği. Sayımlar kayıtlı kanıtlardan **okuma anında** türetilir; kalıcı damga yazılmaz.",
+      "emeği. Sayımlar kayıtlı kanıtlardan okuma anında türetilir; kalıcı damga yazılmaz.",
     qualityLoading: "Kalite ölçümü okunuyor…",
     qualityError: "Kalite ölçümü okunamadı:",
     qualityEmpty:
@@ -929,7 +929,7 @@ export const tr = {
     qualityDirectAccept: "doğrudan kabul {percent}",
     qualityUsable: "düzeltmeyle kullanılabilir {percent}",
     qualityNote:
-      "Sınır: kaynak doğruluğu **alıntının metinde bulunmasıdır** — hukuki doğruluk " +
+      "Sınır: kaynak doğruluğu alıntının metinde bulunmasıdır — hukuki doğruluk " +
       "değil. Düzeltme emeği yalnız düzenleme oranıdır; süre ölçülmez. Yerine geçmiş " +
       "öğeler isabet oranına girmez. Model çağrısı yapılmadıysa tablo boş kalır.",
     maskChangedSincePreview:
@@ -968,7 +968,7 @@ export const tr = {
     claimedPage: "model sayfa {page} dedi",
     issuesSummary: "Doğrulama sorunları ({count})",
     limits:
-      "Doğrulamanın sınırları: gönderim sicili varsa alıntı önce **gönderilen** metinde " +
+      "Doğrulamanın sınırları: gönderim sicili varsa alıntı önce gönderilen metinde " +
       "aranır; maske uygulanmışsa kasadaki aralık haritasıyla özgün segment aralığına " +
       "bağlanır ve maske içine düşen alıntı doğrulanmış sayılmaz. Sonra güncel " +
       "ayrıştırılmış metinde konumu bulunur. OCR yazım hatası eşleşmeyi etkileyebilir. " +
@@ -2029,10 +2029,10 @@ export const tr = {
     quoteExact: "Alıntı {where} birebir bulundu{at}{repeated}.{old}",
     quoteWhitespace: "Alıntı yalnız satır/boşluk farkıyla {where} bulundu{at}{repeated}. Birebir değil.{old}",
     quoteInvisible: "Alıntı yalnız görünmez biçim karakteri (yumuşak tire, sıfır genişlikli boşluk…) yok sayılarak {where} bulundu{at}{repeated}. Birebir değil, gözle doğrulayın.{old}",
-    quoteDecomposed: "Alıntı yalnız ayrışmış (NFD) Türkçe harf birleştirilerek {where} bulundu{at}{repeated}. Kaynak harfi iki kod noktasıyla yazmış (`s`+sedil); Birebir değil, gözle doğrulayın.{old}",
+    quoteDecomposed: "Alıntı yalnız ayrışmış (NFD) Türkçe harf birleştirilerek {where} bulundu{at}{repeated}. Kaynak harfi iki kod noktasıyla yazmış (`s`+sedil); birebir değil, gözle doğrulayın.{old}",
     quoteDehyphenated: "Alıntı yalnız satır sonunda tire ile bölünmüş kelime birleştirilerek {where} bulundu{at}{repeated}. Birebir değil, gözle doğrulayın.{old}",
     quoteLigature: "Alıntı yalnız bitişik yazı (ligatür) açılarak {where} bulundu{at}{repeated}. PDF fontu “fl”/“fi” çiftini tek glif yazmış; birebir değil, gözle doğrulayın.{old}",
-    quoteElided: "Alıntı “…” ile kısaltılmış parçaların {where} **aynı sırayla** bulunmasıyla doğrulandı{at}{repeated}. Atlanan kısım denetlenmedi; birebir değil, kaynağı gözle doğrulayın.{old}",
+    quoteElided: "Alıntı “…” ile kısaltılmış parçaların {where} aynı sırayla bulunmasıyla doğrulandı{at}{repeated}. Atlanan kısım denetlenmedi; birebir değil, kaynağı gözle doğrulayın.{old}",
     quoteTurkishFold: "Alıntı Türkçe harf farkıyla {where} bulundu{at}{repeated}. Birebir değil, gözle doğrulayın.{old}",
     quoteMismatchHistorical: "güncel metinde ve taranan {versions} eski sürümde",
     quoteMismatchCurrent: "bu tam metinde",
@@ -2072,7 +2072,7 @@ export const tr = {
     intextTruncated: "Daha eski sürümler taranmadı; “bulunamadı” bu durumda kesin değildir.",
     libraryTitle: "Alıntıları kütüphanede ara",
     librarySub:
-      "Metindeki tırnaklı pasajlar bütün emsallerin **güncel** tam metinlerinde aranır; " +
+      "Metindeki tırnaklı pasajlar bütün emsallerin güncel tam metinlerinde aranır; " +
       "güncel metinde bulunamayan alıntı için emsallerin eski sürümleri de taranır. " +
       "Sonuç metin eşleşmesidir, anlam incelemesi ayrıdır.",
     libraryLabel: "Alıntıları içeren metin",

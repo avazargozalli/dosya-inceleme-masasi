@@ -22,6 +22,25 @@ describe("sözlük", () => {
     expect(broken).toEqual([]);
   });
 
+  it("sözlük değerleri markdown vurgu işareti taşımaz", () => {
+    // Sözlük değerleri ekranda **düz metin** olarak çizilir; `**vurgu**`
+    // yazımı kullanıcıya iki yıldız olarak görünür ve çeviri katmanında
+    // markdown çözen bir yol yoktur. Kapı: değerlerde `**` geçmez.
+    const offenders: string[] = [];
+    const walk = (node: unknown, prefix: string): void => {
+      if (typeof node === "string") {
+        if (node.includes("**")) offenders.push(prefix);
+        return;
+      }
+      if (typeof node !== "object" || node === null) return;
+      for (const [key, value] of Object.entries(node as Record<string, unknown>)) {
+        walk(value, prefix === "" ? key : `${prefix}.${key}`);
+      }
+    };
+    walk(tr, "");
+    expect(offenders).toEqual([]);
+  });
+
   it("parametre isteyen anahtar parametresiz çağrılırsa hata atar", () => {
     expect(() => t("shell.version")).toThrow(/parametre/);
     expect(() => t("shell.comingLead")).toThrow(/parametre/);
