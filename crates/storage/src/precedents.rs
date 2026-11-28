@@ -738,6 +738,40 @@ pub(crate) struct MappedText {
     pub(crate) text: String,
     /// `text` içindeki karakter indeksinin kaynak metindeki karakter indeksi.
     pub(crate) map: Vec<usize>,
+    /// Her çıktı karakterinin kaynak metindeki **bitiş** indeksi (hariç).
+    /// `map` yalnız tabanı taşır; ayrışmış (NFD) Türkçe harfin birleşen
+    /// işareti bu vektörde kapanır, böylece eşleşme metnin/iğnenin son
+    /// karakteriyle bitse de raporlanan kaynak aralığı işareti kapsar
+    /// (F12-T14ag).
+    pub(crate) ends: Vec<usize>,
+}
+
+/// `MappedText`i `ends` vektörüyle birlikte kurar: her çıktı karakterinin
+/// kaynak kümesi bitişi (hariç) tek geçişte hesaplanır — ayrışmış (NFD) Türkçe
+/// harf iki kod noktasıdır (`s` + `U+0327`); taban `map`te durur, birleşen
+/// işaret bitişe eklenir. Küme kuralı **tek** tablodan gelir
+/// (`compose_turkish`), ikinci bir eşleme yoktur (F12-T14ag). Kaynak
+/// karakterler **bir kez** toplanır — `input.chars().skip(start)` her çıktı
+/// karakteri için çağrılsaydı büyük metinde O(n²) olurdu (4M karakterlik
+/// kütüphane bütçesi testi bunu ölçtü).
+fn mapped_text(input: &str, text: String, map: Vec<usize>) -> MappedText {
+    let chars: Vec<char> = input.chars().collect();
+    let ends = map
+        .iter()
+        .map(|start| {
+            let base = chars.get(*start);
+            let mark = chars.get(start + 1);
+            match (base, mark) {
+                (Some(base), Some(mark))
+                    if crate::parsing::compose_turkish(*base, *mark).is_some() =>
+                {
+                    start + 2
+                }
+                _ => start + 1,
+            }
+        })
+        .collect();
+    MappedText { text, map, ends }
 }
 
 /// `(karakter, kaynak indeksi)` akışı; ayrışmış (NFD) Türkçe harf **tek**
@@ -809,7 +843,7 @@ fn normalize_with_map_impl(input: &str, skip_invisible: bool) -> MappedText {
         out.pop();
         map.pop();
     }
-    MappedText { text: out, map }
+    mapped_text(input, out, map)
 }
 
 /// Boşluk sadeleştirmesi + **ligatür açma**; harfler korunur.
@@ -851,7 +885,7 @@ pub(crate) fn ligature_with_map(input: &str) -> MappedText {
         out.pop();
         map.pop();
     }
-    MappedText { text: out, map }
+    mapped_text(input, out, map)
 }
 
 /// Yalnız boşluk sadeleştirmesi; harfler **korunur** (birebir olmayan ama
@@ -878,7 +912,7 @@ fn fold_apostrophe(ch: char) -> char {
 pub(crate) fn apostrophe_with_map(input: &str) -> MappedText {
     // F12-T14af: kesme işareti katmanı da ayrışmış harfi birleştirir (daha
     // güçlü katmanların kapsadığı farkı zayıf katman da kapsar).
-    map_pairs_skipping_invisible(composed_pairs(input), input.len(), fold_apostrophe)
+    map_pairs_skipping_invisible(input, composed_pairs(input), input.len(), fold_apostrophe)
 }
 
 /// Yalnız **görünmez biçim karakterleri** yok sayılır + boşluklar teklenir;
@@ -890,6 +924,7 @@ pub(crate) fn apostrophe_with_map(input: &str) -> MappedText {
 /// karakter indeksidir: raporlanan aralık görünmez karakteri **kapsar**.
 pub(crate) fn invisible_with_map(input: &str) -> MappedText {
     map_pairs_skipping_invisible(
+        input,
         input.chars().enumerate().map(|(index, ch)| (ch, index)),
         input.len(),
         |ch| ch,
@@ -905,7 +940,7 @@ pub(crate) fn invisible_with_map(input: &str) -> MappedText {
 /// raporlanır — harf sadeleştiren `turkish_fold`dan **güçlüdür** (harf
 /// kimliği korunur).
 pub(crate) fn decomposed_with_map(input: &str) -> MappedText {
-    map_pairs_skipping_invisible(composed_pairs(input), input.len(), |ch| ch)
+    map_pairs_skipping_invisible(input, composed_pairs(input), input.len(), |ch| ch)
 }
 
 /// `normalize_with_map` + kesme işareti eşitlemesi (F12-T14r): harf
@@ -942,7 +977,7 @@ fn map_chars_with_collapsed_ws(input: &str, map_char: impl Fn(char) -> char) -> 
         out.pop();
         map.pop();
     }
-    MappedText { text: out, map }
+    mapped_text(input, out, map)
 }
 
 /// `map_pairs_skipping_invisible`in gövdesi: **görünmez** biçim karakterleri
@@ -951,6 +986,7 @@ fn map_chars_with_collapsed_ws(input: &str, map_char: impl Fn(char) -> char) -> 
 /// çıktıya girmediği için harfler arasındaki indeks boşluğu raporlanan
 /// aralıkta kapanır (kaynak aralığı görünmez karakteri kapsar).
 fn map_pairs_skipping_invisible(
+    input: &str,
     pairs: impl Iterator<Item = (char, usize)>,
     capacity: usize,
     map_char: impl Fn(char) -> char,
@@ -979,7 +1015,7 @@ fn map_pairs_skipping_invisible(
         out.pop();
         map.pop();
     }
-    MappedText { text: out, map }
+    mapped_text(input, out, map)
 }
 
 /// **Satır/sayfa sonunda tire ile bölünmüş** kelimeyi birleştiren sadeleştirme.
@@ -1036,7 +1072,7 @@ pub(crate) fn dehyphenate_with_map(input: &str) -> MappedText {
         out.pop();
         map.pop();
     }
-    MappedText { text: out, map }
+    mapped_text(input, out, map)
 }
 
 /// `dehyphenate_with_map`in **harf sadeleştirmesi yapmayan** kipi (F12-T14u,
@@ -1052,10 +1088,7 @@ fn dehyphenate_turkish_with_map(input: &str) -> MappedText {
         .iter()
         .map(|index| pairs[*index].1)
         .collect::<Vec<usize>>();
-    MappedText {
-        text: lowered.text,
-        map,
-    }
+    mapped_text(input, lowered.text, map)
 }
 
 pub(crate) fn char_offset(text: &str, byte: usize) -> i64 {
@@ -1088,12 +1121,11 @@ pub(crate) fn mapped_span(
     let start = *mapped.map.get(start_char)?;
     let end = match mapped.map.get(end_char) {
         Some(next) => *next,
-        None => mapped
-            .map
-            .last()
-            .copied()
-            .map(|last| last + 1)
-            .unwrap_or(start + 1),
+        // F12-T14ag: eşleşme metnin sonunda bitiyorsa bitiş, son çıktı
+        // karakterinin **kaynak kümesi** sonudur; ayrışmış (NFD) Türkçe
+        // harfin birleşen işareti aralığa dahil kalır (`map.last()+1` onu
+        // kaçırıyordu — T14af sınır (d)).
+        None => mapped.ends.last().copied().unwrap_or(start + 1),
     };
     Some((
         i64::try_from(start).unwrap_or(i64::MAX),
@@ -2322,7 +2354,7 @@ fn turkish_lower_with_map(input: &str) -> MappedText {
         out.push(turkish_lower_char(ch));
         map.push(index);
     }
-    MappedText { text: out, map }
+    mapped_text(input, out, map)
 }
 
 /// `parsing::fold_ws`in konum eşlemeli karşılığı (F12-T14ab): Türkçe küçük
@@ -2360,7 +2392,7 @@ fn fold_ws_with_map(input: &str) -> MappedText {
         out.pop();
         map.pop();
     }
-    MappedText { text: out, map }
+    mapped_text(input, out, map)
 }
 
 /// Mapped metnin alfanümerik belirteç aralıkları (**karakter** indeksi) ve
@@ -2427,7 +2459,9 @@ fn locate_token_sequence(
         let first = spans[start].0;
         let end = spans[start + last].1;
         let source_start = *mapped.map.get(first)?;
-        let source_end = mapped.map.get(end - 1).map(|index| index + 1)?;
+        // F12-T14ag: son belirteç ayrışmış (NFD) Türkçe harfle bitiyorsa
+        // bitiş kaynak kümesinin sonudur; birleşen işaret uzunluğa dahildir.
+        let source_end = *mapped.ends.get(end - 1)?;
         let length = i64::try_from(source_end.saturating_sub(source_start)).ok()?;
         return Some((i64::try_from(source_start).ok()?, length));
     }
@@ -5551,6 +5585,39 @@ mod tests {
         assert_eq!(
             locate_in_text("bedel\u{00AD}lini ödendi", "bedellini", SearchMode::Phrase),
             Some((0, 10))
+        );
+    }
+
+    /// **F12-T14ag (kırmızı-önce):** eşleşmenin **son** karakteri ayrışmış
+    /// (NFD) Türkçe harfse kaynak aralığı birleşen işareti de kapsamalıdır.
+    /// T14af'ın dürüst sınırı (d): metnin en sonundaki ayrışmış harfte aralık
+    /// son işareti kaçırıyordu (±1); aynı sınıf belirteç köprüsünde her yerde.
+    #[test]
+    fn decomposed_final_letter_keeps_the_combining_mark_in_the_source_span() {
+        // Metnin en sonu: `ş` = s + U+0327. "Karar " 6, "bedelş" kaynakta 7.
+        assert_eq!(
+            locate_in_text("Karar bedels\u{327}", "bedelş", SearchMode::Phrase),
+            Some((6, 7)),
+            "metin sonundaki birleşen işaret aralığa dahil olmalı"
+        );
+        // Negatif kontrol: son karakter **birleşik** (NFC) harfse uzunluk bir
+        // artmaz — küme kuralı yalnız gerçek birleşen işarette devreye girer.
+        assert_eq!(
+            locate_in_text("Karar bedel", "karar bedel", SearchMode::Phrase),
+            Some((0, 11)),
+            "birleşik harfte fazladan uzunluk yok"
+        );
+        // Sondaki satır sonu yutulmaz: kaynak "Karar bedels\u{327}\n" → 7.
+        assert_eq!(
+            locate_in_text("Karar bedels\u{327}\n", "bedelş", SearchMode::Phrase),
+            Some((6, 7)),
+            "yalnız birleşen işaret sayılır, sondaki satır sonu değil"
+        );
+        // Belirteç köprüsü (araya tire girdi): son belirteç ayrışmış biter.
+        assert_eq!(
+            locate_in_text("Karar - bedels\u{327}", "karar bedelş", SearchMode::Phrase),
+            Some((0, 15)),
+            "köprü konumu son harfin işaretini kapsamalı"
         );
     }
 

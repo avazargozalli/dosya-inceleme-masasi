@@ -2574,11 +2574,11 @@ fn source_span(mapped: &MappedText, at_byte: usize, needle_chars: usize) -> Opti
     let start_index = mapped.text[..at_byte].chars().count();
     let end_index = start_index.checked_add(needle_chars)?;
     let first = *mapped.map.get(start_index)?;
-    let last = *mapped.map.get(end_index - 1)?;
-    Some((
-        i64::try_from(first).ok()?,
-        i64::try_from(last.checked_add(1)?).ok()?,
-    ))
+    // F12-T14ag: bitiş, son eşleşen çıktı karakterinin **kaynak kümesi**
+    // sonudur; ayrışmış (NFD) Türkçe harfin birleşen işareti aralığa dahil
+    // kalır (T14af sınır (d): `last+1` işareti kaçırıyordu).
+    let end = *mapped.ends.get(end_index - 1)?;
+    Some((i64::try_from(first).ok()?, i64::try_from(end).ok()?))
 }
 
 #[cfg(test)]
@@ -4722,6 +4722,30 @@ mod tests {
             "emsal yolu kendi katmanını yazmalı"
         );
         assert_eq!(report.quotes[0].occurrences, 1);
+    }
+
+    /// **F12-T14ag (kırmızı-önce):** alıntının **son** harfi ayrışmış (NFD)
+    /// Türkçe harfse kaynak aralığı birleşen işareti kapsar — T14af sınır (d).
+    #[test]
+    fn decomposed_final_letter_of_a_quote_counts_the_mark_in_the_source_span() {
+        let db = db();
+        let case_id = new_case(&db, "Ayrışmış alıntı sonu");
+        add_document(
+            &db,
+            &case_id,
+            "Karar.pdf",
+            &["Mahkeme “kira bedels\u{327}” dedi."],
+        );
+
+        let report = check(&db, &case_id, "“kira bedelş”", None);
+
+        assert_eq!(report.not_found, 0);
+        assert_eq!(report.normalized, 1);
+        let position = report.quotes[0].position.as_ref().expect("konum");
+        assert_eq!(position.match_kind, "decomposed");
+        // Kaynak "kira bedelş" 12 karakterdir (ş = 2 kod noktası); eski kod
+        // son birleşen işareti kaçırıp 11 veriyordu.
+        assert_eq!(position.char_end - position.char_start, 12);
     }
 
     #[test]
