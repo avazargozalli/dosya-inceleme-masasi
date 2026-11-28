@@ -1750,6 +1750,7 @@ export const tr = {
     anchorMissing: "Kaynak kaydı bulunamadı; silinmiş olabilir.",
     anchorsTitle: "Kaynak alıntılar",
     anchorsSubtitle: "{count} bağ · alıntı segmentte doğrulanarak kaydedilir",
+    anchorMeta: "{at} · karakter {start}–{end}",
     anchorsEmpty: "Henüz kaynak yok. Okuyucuda metin seçip “Seçimi kaynağa bağla” deyin.",
     openAnchorTitle: "Alıntının sayfasını okuyucuda aç",
     openInReader: "Okuyucuda aç",

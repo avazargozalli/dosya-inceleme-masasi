@@ -9,6 +9,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
+import * as ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { messageKeys } from "./i18n";
 
@@ -146,6 +147,71 @@ export function literalLeaks(source: string): string[] {
   return out;
 }
 
+/**
+ * JSX kapısı: **görünen metin** yalnız `t()` üzerinden gelir.
+ *
+ * Nişan aldığı kör nokta: harf kapısı Türkçeye özgü harf arar, ASCII kelime
+ * listesi de sınırlıdır; JSX **metin düğümü** ise dize literali olmadığı için
+ * `literalLeaks` hiç görmez. Ölçülen vaka: `Cases.tsx` alıntı künyesinde
+ * `· karakter 120–139` gömülüydü — kullanıcıya görünen Türkçe sözcük sözlük
+ * dışında yaşıyordu ve iki kapı da görmüyordu.
+ *
+ * Kural: JSX metni ve metin taşıyan öznitelikler (`aria-label`, `title`,
+ * `placeholder`, `alt` …) **ya `t()` ifadesidir ya da aşağıdaki teknik belirteç
+ * listesindedir**. Teknik belirteç = klavye tuşu, ortam değişkeni, kod/hata adı,
+ * biçim kalıbı — çevrilmez. Liste bilinçli ve kapalıdır: yeni bir teknik belirteç
+ * eklemek burada görünür bir diff üretir; yeni bir **cümle** eklemek sözlük ister.
+ */
+const TECHNICAL_JSX = new Set([
+  "Alt",
+  "PageUp",
+  "PageDown",
+  "Home",
+  "End",
+  "/PageLabels",
+  "E_WORKER_BUDGET",
+  "E_AI_OFF",
+  "E_TERMS",
+  "ulimit",
+  "off",
+  "sha256",
+  "--help",
+  "HOME",
+  "YYYY",
+  "XXXX-XXXX-XXXX-...",
+]);
+
+const JSX_TEXT_ATTRS = new Set(["aria-label", "aria-description", "placeholder", "title", "alt"]);
+const LETTER = /[A-Za-zÇĞİÖŞÜçğıöşü]/;
+
+/** Baştaki ayırıcıyı (`· `, `• `, boşluk) atar: `· sha256` → `sha256`. Tireye dokunmaz (`--help` teknik belirteçtir). */
+function bareToken(text: string): string {
+  return text.replace(/^[·•\s]+/, "").trim();
+}
+
+/** Gövdedeki gömülü JSX metnini/öznitelik metnini satır numarasıyla döndürür. */
+export function jsxTextLeaks(source: string, fileName = "Kaynak.tsx"): string[] {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const out: string[] = [];
+  const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxText(node)) {
+      const text = node.text.trim();
+      if (LETTER.test(text) && !TECHNICAL_JSX.has(bareToken(text))) out.push(`${lineOf(node)}: ${text.slice(0, 80)}`);
+    } else if (ts.isJsxAttribute(node)) {
+      const name = node.name.getText(sf);
+      const init = node.initializer;
+      if (JSX_TEXT_ATTRS.has(name) && init && ts.isStringLiteral(init)) {
+        const text = init.text;
+        if (LETTER.test(text) && !TECHNICAL_JSX.has(text)) out.push(`${lineOf(node)}: ${name}="${text.slice(0, 80)}"`);
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return out;
+}
+
 /** Yorumlar ayıklandıktan sonra Türkçe harf taşıyan satır numaraları. */
 export function turkishLines(source: string): number[] {
   const out: number[] = [];
@@ -215,6 +281,28 @@ describe("yerelleştirme kapısı", () => {
     for (const { rel, source } of files) {
       if (!MIGRATED.includes(rel)) continue;
       for (const leak of literalLeaks(source)) leaks.push(`${rel}:${leak}`);
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it("JSX metni ve metin öznitelikleri sözlük dışına sızmaz", () => {
+    // Ölçülen kör nokta: `literalLeaks` yalnız dize literaline bakar; JSX
+    // **metin düğümü** (`<span>· karakter …</span>`) ne dizedir ne Türkçe
+    // harf taşır → iki kapı da görmez. Kural: JSX metni ya `t()` ya teknik
+    // belirteçtir (bkz. TECHNICAL_JSX).
+    expect(jsxTextLeaks("const a = <span>Kaydet</span>;")).toEqual(["1: Kaydet"]);
+    expect(jsxTextLeaks("const a = <span>{t(\"common.save\")}</span>;")).toEqual([]);
+    expect(jsxTextLeaks('const a = <span title="Kaydet" />;')).toEqual(['1: title="Kaydet"']);
+    expect(jsxTextLeaks('const a = <span title={t("common.save")} />;')).toEqual([]);
+    expect(jsxTextLeaks("const a = <span>Alt</span>;")).toEqual([]);
+    // Ayırıcılı teknik belirteç serbest, ayırıcılı **sözcük** değil:
+    expect(jsxTextLeaks("const a = <span>· Alt</span>;")).toEqual([]);
+    expect(jsxTextLeaks("const a = <span>· Kaydet</span>;")).toEqual(["1: · Kaydet"]);
+
+    const leaks: string[] = [];
+    for (const { path, rel, source } of files) {
+      if (!MIGRATED.includes(rel) || !rel.endsWith(".tsx")) continue;
+      for (const leak of jsxTextLeaks(source, path)) leaks.push(`${rel}:${leak}`);
     }
     expect(leaks).toEqual([]);
   });

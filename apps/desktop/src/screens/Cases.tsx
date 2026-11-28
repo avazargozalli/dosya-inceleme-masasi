@@ -784,7 +784,11 @@ export function Cases() {
                     <span style={{ minWidth: 0 }}>
                       <span style={{ display: "block", fontSize: 13 }}>“{anchor.exactQuote.slice(0, 140)}”</span>
                       <span className="muted small">
-                        {formatTimestamp(anchor.createdAt)} · karakter {anchor.startOffset}–{anchor.endOffset}
+                        {t("cases.anchorMeta", {
+                          at: formatTimestamp(anchor.createdAt),
+                          start: anchor.startOffset,
+                          end: anchor.endOffset,
+                        })}
                       </span>
                     </span>
                     <button
