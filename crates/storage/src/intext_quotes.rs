@@ -1511,6 +1511,19 @@ impl Database {
                             let quote = &spans[quote_index].text;
                             for (byte, _) in text.match_indices(quote) {
                                 let start = char_offset(&text, byte);
+                                // F12-T14ah: birebir katmanda uzunluk alıntının
+                                // karakter sayısıdır; sondaki birleşen işaretler
+                                // kaynak kümeye aittir (dördüncü kopya değil,
+                                // tek yardımcı `extend_over_cluster`).
+                                let length =
+                                    i64::try_from(quote.chars().count()).unwrap_or(i64::MAX);
+                                let length =
+                                    crate::precedents::extend_over_cluster(&text, start, length);
+                                let source_text: String = text
+                                    .chars()
+                                    .skip(usize::try_from(start).unwrap_or(usize::MAX))
+                                    .take(usize::try_from(length).unwrap_or(0))
+                                    .collect();
                                 accum[quote_index].record(RawHit {
                                     document_id: scope.document_id.clone(),
                                     document_name: scope.document_name.clone(),
@@ -1521,14 +1534,13 @@ impl Database {
                                     page_index,
                                     char_start: start,
                                     end_page_index: page_index,
-                                    char_end: start
-                                        + i64::try_from(quote.chars().count()).unwrap_or(i64::MAX),
+                                    char_end: start.saturating_add(length),
                                     spans_pages: false,
                                     version_no: scope.version_no,
                                     is_current_version: scope.is_current,
                                     match_kind: tier.kind(),
                                     text_origin: text_origin.clone(),
-                                    source_text: quote.clone(),
+                                    source_text,
                                 });
                             }
                         }
@@ -1766,7 +1778,16 @@ impl Database {
                             let quote = &spans[quote_index].text;
                             for (byte, _) in joined.match_indices(quote) {
                                 let start = joined[..byte].chars().count();
-                                let end = start + quote.chars().count();
+                                let length =
+                                    i64::try_from(quote.chars().count()).unwrap_or(i64::MAX);
+                                // F12-T14ah: sondaki birleşen işaretler kaynak
+                                // kümeye aittir (sayfa sınırı katmanı da aynı
+                                // tek yardımcıyı okur).
+                                let end = crate::precedents::extend_over_cluster(
+                                    &joined,
+                                    i64::try_from(start).unwrap_or(i64::MAX),
+                                    length,
+                                );
                                 if let Some(hit) = page_break_hit(
                                     scope,
                                     run_id,
@@ -1774,7 +1795,7 @@ impl Database {
                                     &window,
                                     boundary,
                                     start,
-                                    end,
+                                    usize::try_from(end).unwrap_or(usize::MAX),
                                     tier.kind(),
                                 ) {
                                     accum[quote_index].record(hit);
@@ -4746,6 +4767,33 @@ mod tests {
         // Kaynak "kira bedelş" 12 karakterdir (ş = 2 kod noktası); eski kod
         // son birleşen işareti kaçırıp 11 veriyordu.
         assert_eq!(position.char_end - position.char_start, 12);
+    }
+
+    /// T14ag yalnız `compose_turkish` tablosunu biliyordu; **birebir** katmanda
+    /// aralık iğne karakter sayısından geliyordu. Türkçe olmayan aksanla biten
+    /// alıntıda (`s` + `U+0301`) kaynak aralığı işareti kapsar — alıntı yine
+    /// `exact` hükmündedir (uzunluk düzeltmesi hükmü değiştirmez).
+    #[test]
+    fn exact_quote_ending_at_a_base_letter_covers_a_trailing_combining_mark() {
+        let db = db();
+        let case_id = new_case(&db, "Ayrışmış aksan");
+        add_document(
+            &db,
+            &case_id,
+            "Karar.pdf",
+            &["Mahkeme “kira bedels\u{301}” dedi."],
+        );
+
+        let report = check(&db, &case_id, "“kira bedels”", None);
+
+        let position = report.quotes[0].position.as_ref().expect("konum");
+        assert_eq!(position.match_kind, "exact");
+        // "kira bedels" 11 karakter + birleşen işaret = 12; eski kod 11 verirdi.
+        assert_eq!(
+            position.char_end - position.char_start,
+            12,
+            "birebir alıntıda sondaki birleşen işaret aralığa dahil olmalı"
+        );
     }
 
     #[test]

@@ -118,6 +118,42 @@ pub fn is_composable_mark(ch: char) -> bool {
     )
 }
 
+/// Birleşen (nonspacing/enclosing) işaret mi — **kapalı blok ailesi**
+/// (F12-T14ah). Kaynak **aralık** hesabı için: taban harften sonra gelen bu
+/// işaretler görsel olarak önceki harfe aittir, tek başına harf değildir ve
+/// raporlanan kaynak aralığı onları kapsar.
+///
+/// `is_composable_mark` yalnız **Türkçe** harf tablosunun işaretlerini bilir
+/// (beş işaret); bu aile ondan geniştir: Latin/Grek/Kiril diyakritikleri
+/// (`U+0300–036F`, `U+1AB0–1AFF`, `U+1DC0–1DFF`, `U+20D0–20F0`,
+/// `U+FE20–FE2F`), Kiril uzantısı, İbrani, Arap, Süryani, Thaana, NKo ve
+/// Devanagari'nin **Mn** işaretleri.
+///
+/// Aile **kapalıdır**: **Mc** (boşluklu, görünür) işaretler, biçim karakterleri
+/// (`U+200B`, `U+00AD`…) ve listede olmayan bloklar küme sayılmaz — bunlar
+/// kendi katmanlarında ele alınır. Yeni bir yazı sistemi gerekirse aralık
+/// buraya eklenir; ikinci bir tablo açılmaz.
+#[must_use]
+pub fn is_combining_mark(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x0300..=0x036F // Combining Diacritical Marks (Mn/Me)
+            | 0x0483..=0x0489 // Cyrillic combining
+            | 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2 | 0x05C4..=0x05C5 | 0x05C7 // Hebrew Mn
+            | 0x0610..=0x061A | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06DC
+            | 0x06DF..=0x06E4 | 0x06E7..=0x06E8 | 0x06EA..=0x06ED // Arabic Mn
+            | 0x0711 | 0x0730..=0x074A // Syriac Mn
+            | 0x07A6..=0x07B0 // Thaana Mn
+            | 0x07EB..=0x07F3 // NKo Mn
+            | 0x0900..=0x0902 | 0x093A | 0x093C | 0x0941..=0x0948 | 0x094D
+            | 0x0951..=0x0957 | 0x0962..=0x0963 // Devanagari Mn
+            | 0x1AB0..=0x1AFF // Combining Diacritical Marks Extended
+            | 0x1DC0..=0x1DFF // Combining Diacritical Marks Supplement
+            | 0x20D0..=0x20F0 // Combining Diacritical Marks for Symbols
+            | 0xFE20..=0xFE2F // Combining Half Marks
+    )
+}
+
 /// **(taban, birleşen işaret) → birleşik (NFC) Türkçe harf** (F12-T14af).
 ///
 /// Yalnız yukarıdaki beş işaret ve Türkçe harf tabanları eşlenir; tablo
@@ -311,5 +347,22 @@ mod tests {
         let (before, after) = context_around("abcdef", 2, 3, 1);
         assert_eq!(before, "b");
         assert_eq!(after, "d");
+    }
+
+    /// F12-T14ah: kaynak aralığı için işaret ailesi Türkçe tablodan geniştir,
+    /// ama **Mc** (boşluklu) işaret ve biçim karakterleri küme sayılmaz.
+    #[test]
+    fn combining_mark_family_is_closed_and_excludes_spacing_marks() {
+        for ch in [
+            '\u{301}', '\u{327}', '\u{306}', '\u{308}', '\u{307}', '\u{302}', '\u{64E}', '\u{5B4}',
+            '\u{20D7}', '\u{FE20}', '\u{1DC0}', '\u{1AB0}', '\u{94D}',
+        ] {
+            assert!(is_combining_mark(ch), "{ch:?} birleşen işaret olmalı");
+        }
+        for ch in [
+            'a', 'ş', ' ', ',', '\u{200B}', '\u{00AD}', '\u{93E}', '\u{903}', '\u{6DD}', '\u{5BE}',
+        ] {
+            assert!(!is_combining_mark(ch), "{ch:?} küme işareti olmamalı");
+        }
     }
 }

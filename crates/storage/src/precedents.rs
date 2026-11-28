@@ -619,7 +619,9 @@ pub(crate) fn find_elided_sequences_in_text(
             .map(|(start, end)| {
                 let start_chars = i64::try_from(text[..start].chars().count()).unwrap_or(i64::MAX);
                 let length = i64::try_from(text[start..end].chars().count()).unwrap_or(i64::MAX);
-                (start_chars, length)
+                // F12-T14ah: kısaltılmış alıntının birebir parça aralığı da
+                // son eşleşen karakterin kümesiyle biter.
+                (start_chars, extend_over_cluster(text, start_chars, length))
             })
             .collect();
         return (positions, count);
@@ -660,10 +662,11 @@ fn find_all_in_scope(
         for (byte, _) in scope.text.match_indices(quote) {
             count += 1;
             if positions.len() < limit {
-                positions.push((
-                    char_offset(&scope.text, byte),
-                    i64::try_from(quote_chars).unwrap_or(i64::MAX),
-                ));
+                let start = char_offset(&scope.text, byte);
+                // F12-T14ah: birebir katmanda uzunluk alıntının karakter
+                // sayısıdır; sondaki birleşen işaretler kaynak kümeye aittir.
+                let length = i64::try_from(quote_chars).unwrap_or(i64::MAX);
+                positions.push((start, extend_over_cluster(&scope.text, start, length)));
             }
         }
         return (positions, count);
@@ -761,14 +764,27 @@ fn mapped_text(input: &str, text: String, map: Vec<usize>) -> MappedText {
         .map(|start| {
             let base = chars.get(*start);
             let mark = chars.get(start + 1);
-            match (base, mark) {
+            let mut end = match (base, mark) {
                 (Some(base), Some(mark))
                     if crate::parsing::compose_turkish(*base, *mark).is_some() =>
                 {
                     start + 2
                 }
                 _ => start + 1,
+            };
+            // F12-T14ah: küme kuralı **kapalı Türkçe tablosuyla sınırlı
+            // değildir**. Tabandan sonra gelen her birleşen işaret (Türkçe
+            // olmayan aksan `s`+`U+0301`, aynı harften sonra ikinci işaret)
+            // görsel olarak o harfe aittir; aralık onları da kapsar. Küme
+            // kısa olduğu için ek tarama sınırlıdır (en kötü ihtimalle küme
+            // uzunluğunun karesi; tipik metinde 1–2).
+            while chars
+                .get(end)
+                .is_some_and(|ch| dim_evidence::is_combining_mark(*ch))
+            {
+                end += 1;
             }
+            end
         })
         .collect();
     MappedText { text, map, ends }
@@ -1095,6 +1111,30 @@ pub(crate) fn char_offset(text: &str, byte: usize) -> i64 {
     i64::try_from(text[..byte].chars().count()).unwrap_or(i64::MAX)
 }
 
+/// Eşleşme aralığının bitişini **kaynak** metindeki kümeye genişletir: son
+/// eşleşen karakterden sonra gelen birleşen işaretler görsel olarak o
+/// karaktere aittir (F12-T14ah; T14ag dürüst sınırları b–c). Aile
+/// `dim_evidence::is_combining_mark`tan gelir — ikinci tablo yok. Görünmez
+/// biçim karakteri, boşluk, noktalama ve **Mc** (boşluklu) işaretler küme
+/// sayılmaz; onlar kendi katmanlarında ele alınır. İdempotenttir: aralık
+/// işaretleri zaten kapsıyorsa uzunluk değişmez.
+pub(crate) fn extend_over_cluster(text: &str, start: i64, length: i64) -> i64 {
+    let (Ok(start), Ok(length)) = (usize::try_from(start), usize::try_from(length)) else {
+        return length;
+    };
+    if length == 0 {
+        return i64::try_from(length).unwrap_or(i64::MAX);
+    }
+    let mut extra = 0usize;
+    for ch in text.chars().skip(start.saturating_add(length)) {
+        if !dim_evidence::is_combining_mark(ch) {
+            break;
+        }
+        extra += 1;
+    }
+    i64::try_from(length.saturating_add(extra)).unwrap_or(i64::MAX)
+}
+
 pub(crate) fn mapped_start(mapped: &MappedText, at_byte: usize) -> Option<i64> {
     let index = mapped.text[..at_byte].chars().count();
     mapped
@@ -1120,7 +1160,11 @@ pub(crate) fn mapped_span(
     let end_char = start_char + mapped.text[at_byte..at_byte + len_bytes].chars().count();
     let start = *mapped.map.get(start_char)?;
     let end = match mapped.map.get(end_char) {
-        Some(next) => *next,
+        // F12-T14ah: bir sonraki çıktı karakterinin **başlangıcı** ile son
+        // eşleşen karakterin **küme sonu** karşılaştırılır; büyük olan
+        // kazanır. Böylece araya giren görünmez karakter (T14ad kuralı)
+        // aralıkta kalırken tabanla birleşmeyen işaret de kaçmaz.
+        Some(next) => (*next).max(*mapped.ends.get(end_char.checked_sub(1)?)?),
         // F12-T14ag: eşleşme metnin sonunda bitiyorsa bitiş, son çıktı
         // karakterinin **kaynak kümesi** sonudur; ayrışmış (NFD) Türkçe
         // harfin birleşen işareti aralığa dahil kalır (`map.last()+1` onu
@@ -2243,7 +2287,10 @@ fn locate_in_text_plain(text: &str, needle: &str, mode: SearchMode) -> Option<(i
     // başını bulursa (`kiraathane` içindeki `kira`) eşleşme değildir.
     let whole_token = mode == SearchMode::Phrase;
     if let Some(byte) = crate::parsing::anchored_find_with(text, needle, whole_token) {
-        return Some((char_offset(text, byte), length));
+        let start = char_offset(text, byte);
+        // F12-T14ah: birebir katmanın uzunluğu iğnenin karakter sayısıdır;
+        // sondaki birleşen işaretler kaynakta aynı kümeye aittir.
+        return Some((start, extend_over_cluster(text, start, length)));
     }
     let haystack = collapse_ws_with_map(text);
     let wanted = collapse_ws_with_map(needle);
@@ -2252,9 +2299,12 @@ fn locate_in_text_plain(text: &str, needle: &str, mode: SearchMode) -> Option<(i
             crate::parsing::anchored_find_with(&haystack.text, &wanted.text, whole_token)
         {
             if let Some(start) = mapped_start(&haystack, at) {
+                let at_chars =
+                    i64::try_from(haystack.text[..at].chars().count()).unwrap_or(i64::MAX);
+                let wanted_chars = i64::try_from(wanted.text.chars().count()).unwrap_or(length);
                 return Some((
                     start,
-                    i64::try_from(wanted.text.chars().count()).unwrap_or(length),
+                    extend_over_cluster(&haystack.text, at_chars, wanted_chars),
                 ));
             }
         }
@@ -5618,6 +5668,47 @@ mod tests {
             locate_in_text("Karar - bedels\u{327}", "karar bedelş", SearchMode::Phrase),
             Some((0, 15)),
             "köprü konumu son harfin işaretini kapsamalı"
+        );
+    }
+
+    /// T14ag'in dürüst sınırları (b) ve (c): küme kuralı `compose_turkish`
+    /// tablosuyla sınırlıydı. Türkçe olmayan aksan (`s` + `U+0301`) ve aynı
+    /// harften sonra gelen **ikinci** birleşen işaret de görsel olarak önceki
+    /// karaktere aittir; kaynak aralığı ikisini de kapsar. Virgül küme
+    /// sayılmaz (negatif kontrol), NFC harfte fazladan uzunluk yoktur.
+    #[test]
+    fn combining_marks_outside_the_turkish_table_extend_the_source_span() {
+        assert_eq!(
+            locate_in_text("Karar bedels\u{301}", "bedels", SearchMode::Phrase),
+            Some((6, 7)),
+            "Türkçe olmayan aksan (s + U+0301) aralığa dahil olmalı"
+        );
+        assert_eq!(
+            locate_in_text("Karar bedels\u{327}\u{301}", "bedelş", SearchMode::Phrase),
+            Some((6, 8)),
+            "ardışık iki birleşen işaret tek kümede kapanır"
+        );
+        assert_eq!(
+            locate_in_text("Karar bedels\u{327}, dedi.", "bedelş", SearchMode::Phrase),
+            Some((6, 7)),
+            "virgül kümeye girmez"
+        );
+        // Harf katlaması gereken eşleşme (büyük harf) `mapped_span` yolundan
+        // geçer; eşleşme metnin ortasında bitse de işaret aralığa girer.
+        assert_eq!(
+            locate_in_text("Karar BEDELS\u{301} dedi.", "bedels", SearchMode::Phrase),
+            Some((6, 7)),
+            "katlanmış eşleşmede sondaki işaret kaçmaz"
+        );
+        assert_eq!(
+            locate_in_text("Karar bedels\u{327}\u{302}", "bedelş", SearchMode::Phrase),
+            Some((6, 8)),
+            "tabanla birleşmeyen ikinci işaret de kümeye girer"
+        );
+        assert_eq!(
+            locate_in_text("Karar bedelş.", "bedelş", SearchMode::Phrase),
+            Some((6, 6)),
+            "NFC harfte fazladan uzunluk yok"
         );
     }
 
