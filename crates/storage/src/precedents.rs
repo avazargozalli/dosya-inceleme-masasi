@@ -1135,14 +1135,6 @@ pub(crate) fn extend_over_cluster(text: &str, start: i64, length: i64) -> i64 {
     i64::try_from(length.saturating_add(extra)).unwrap_or(i64::MAX)
 }
 
-pub(crate) fn mapped_start(mapped: &MappedText, at_byte: usize) -> Option<i64> {
-    let index = mapped.text[..at_byte].chars().count();
-    mapped
-        .map
-        .get(index)
-        .map(|i| i64::try_from(*i).unwrap_or(i64::MAX))
-}
-
 /// Eşleşmenin **kaynak metindeki** aralığını (başlangıç, uzunluk) karakter
 /// cinsinden verir. `at_byte`/`len_bytes` sadeleştirilmiş metindeki eşleşmeyi
 /// gösterir; `map` her çıktı karakterinin kaynak indeksini taşıdığı için aralık
@@ -2298,14 +2290,11 @@ fn locate_in_text_plain(text: &str, needle: &str, mode: SearchMode) -> Option<(i
         if let Some(at) =
             crate::parsing::anchored_find_with(&haystack.text, &wanted.text, whole_token)
         {
-            if let Some(start) = mapped_start(&haystack, at) {
-                let at_chars =
-                    i64::try_from(haystack.text[..at].chars().count()).unwrap_or(i64::MAX);
-                let wanted_chars = i64::try_from(wanted.text.chars().count()).unwrap_or(length);
-                return Some((
-                    start,
-                    extend_over_cluster(&haystack.text, at_chars, wanted_chars),
-                ));
+            // F12-T14ai: uzunluk **kaynak aralığından** gelir — katlanan
+            // boşluk kaynakta birden çok karakter olabilir (T14ah sonrası
+            // kalan kopya: sadeleştirilmiş koordinat son harfi düşürüyordu).
+            if let Some(span) = mapped_span(&haystack, at, wanted.text.len()) {
+                return Some(span);
             }
         }
     }
@@ -2329,11 +2318,11 @@ fn locate_in_text_plain(text: &str, needle: &str, mode: SearchMode) -> Option<(i
         if let Some(at) =
             crate::parsing::anchored_find_with(&haystack.text, &wanted.text, whole_token)
         {
-            if let Some(start) = mapped_start(&haystack, at) {
-                return Some((
-                    start,
-                    i64::try_from(wanted.text.chars().count()).unwrap_or(length),
-                ));
+            // F12-T14ai: uzunluk **kaynak aralığından** gelir; katlanmış
+            // harfin/boşluğun kaynak uzunluğu sadeleştirilmiş uzunluktan
+            // farklı olabilir (kalan kopya kapandı).
+            if let Some(span) = mapped_span(&haystack, at, wanted.text.len()) {
+                return Some(span);
             }
         }
     }
@@ -5709,6 +5698,52 @@ mod tests {
             locate_in_text("Karar bedelş.", "bedelş", SearchMode::Phrase),
             Some((6, 6)),
             "NFC harfte fazladan uzunluk yok"
+        );
+    }
+
+    /// **F12-T14ai (kırmızı-önce):** konumlayıcının **boşluk katlama** ve
+    /// **harf katlama** katmanları da uzunluğu **kaynak aralığından** okur.
+    /// T14ah sonrası kalan iki katman hâlâ sadeleştirilmiş koordinatı
+    /// döndürüyordu: kaynakta birden çok boşluk tek boşluğa katlanınca aralık
+    /// kısa kalıyor (son harf vurgudan düşüyor), `I`→`i` harf katlaması
+    /// katlanmış boşlukla birleşince fark büyüyor.
+    #[test]
+    fn folded_position_layers_report_the_source_span() {
+        // Boşluk katlama katmanı: kaynakta `\n` + boşluk iki karakterdir,
+        // sadeleştirmede tek boşluk. Eşleşme `kira`da başlar (6), kaynakta
+        // `bedelini` ile birlikte 14 karakter sürer.
+        assert_eq!(
+            locate_in_text(
+                "Karar kira\n bedelini ödedi.",
+                "kira bedelini",
+                SearchMode::Phrase
+            ),
+            Some((6, 14)),
+            "katlanmış boşluk kaynak aralığında iki karakterdir"
+        );
+        // Harf katlama katmanı: yalnız `fold_char` (`I`→`i`) eşitler (Türkçe
+        // küçük harf `ı` üretir), kaynakta satır sonu + iki boşluk vardır.
+        assert_eq!(
+            locate_in_text("KARAR\n  KIRA bedeli", "karar kira", SearchMode::Exact),
+            Some((0, 12)),
+            "harf katlama katmanı kaynak aralığını döndürmeli"
+        );
+        // Harf katlama + ayrışmış (NFD) son harf: birleşen işaret de aralığa
+        // girer (kaynak 12, katlanmış 11).
+        assert_eq!(
+            locate_in_text("KIRA bedels\u{327}", "kira bedels", SearchMode::Exact),
+            Some((0, 12)),
+            "katlama katmanı birleşen işareti kapsar"
+        );
+        // Negatif kontrol: tek boşluklu kaynakta fazladan uzunluk yok.
+        assert_eq!(
+            locate_in_text(
+                "Karar kira bedelini ödedi.",
+                "kira bedelini",
+                SearchMode::Phrase
+            ),
+            Some((6, 13)),
+            "tek boşlukta aralık değişmez"
         );
     }
 
