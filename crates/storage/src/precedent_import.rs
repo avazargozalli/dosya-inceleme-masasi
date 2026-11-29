@@ -12,9 +12,12 @@
 //! - Künye listesindeki bir dosya adı iki kez geçerse içe alma **durmaz**,
 //!   liste reddedilir: hangi satırın geçerli olduğu tahmin edilmez.
 //! - `dosya` değeri **yol** olarak yazılabilir (`C:\Davalar\ihtar.pdf`,
-//!   `/Users/av/Davalar/ihtar.pdf`); eşleşme son parçanın (dosya adının)
-//!   üzerinden yapılır. Sonu ayırıcıyla biten değer klasör yoludur ve hiçbir
-//!   dosyayla eşleşmez (F12-T06 genişletmesi 4).
+//!   `/Users/av/Davalar/ihtar.pdf`); yol **kimliktir**: eşleşme, seçilen
+//!   dosyanın yolu aynı bileşenlerle bitiyorsa yapılır. Sonu ayırıcıyla biten
+//!   değer klasör yoludur ve hiçbir dosyayla eşleşmez. Yalnız dosya **adı**
+//!   yazan satır aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz:
+//!   hangi dosyaya ait olduğu tahmin edilmez, raporlanır (F12-T06
+//!   genişletmesi 5).
 //! - Künye listesi virgül, noktalı virgül (Türkçe Excel) veya sekme ile
 //!   ayrılmış olabilir; kodlama UTF-8 ya da Windows-1254'tür (Excel'in
 //!   Türkçe Windows'taki "CSV" varsayılanı).
@@ -63,31 +66,120 @@ fn name_key(raw: &str) -> String {
     turkish_lower(&compose_turkish_owned(raw))
 }
 
-/// Künye satırındaki `dosya` değerinden **dosya adı** (F12-T06 genişletmesi 4):
-/// değer yol olarak yazılmışsa son parça alınır — hem Windows (`\`) hem POSIX
-/// (`/`) ayırıcısı, ikisi karışık yazılsa da. Ayırıcı yoksa değer olduğu gibi
-/// döner; sonu ayırıcıyla biten değer (klasör yolu) **boş** ad verir ve
-/// `matches` boş anahtarı hiçbir dosyayla eşleştirmez (tahmin yok).
-fn listed_file_name(raw: &str) -> &str {
-    raw.trim().rsplit(['/', '\\']).next().unwrap_or("").trim()
+/// Değer sonu ayırıcıyla bitiyor mu (klasör yolu)? Böyle bir satır hiçbir
+/// dosyayla eşleşmez: kullanıcı dosya değil klasör yazmıştır, tahmin yok.
+fn is_folder_value(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    trimmed.ends_with('/') || trimmed.ends_with('\\')
+}
+
+/// Yol bileşenleri (F12-T06 genişletmesi 5): hem Windows (`\`) hem POSIX (`/`)
+/// ayırıcısı, ikisi karışık yazılsa da; boş bileşenler atılır. Ayırıcı
+/// içermeyen değer **tek** bileşendir (dosya adı) — kimlik bilgisi taşımaz.
+fn path_components(raw: &str) -> Vec<&str> {
+    raw.trim()
+        .split(['/', '\\'])
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect()
+}
+
+/// Tek bileşen eşleşmesi: tam ad ya da uzantısız gövde (Türkçe harf duyarsız).
+/// `listed` künye satırındaki bileşen, `actual` dosya yolundaki bileşendir.
+fn component_name_matches(listed: &str, actual: &str) -> bool {
+    let listed_key = name_key(listed);
+    if listed_key.is_empty() {
+        return false;
+    }
+    if listed_key == name_key(actual) {
+        return true;
+    }
+    let stem = actual.rsplit_once('.').map_or(actual, |(base, _)| base);
+    !stem.is_empty() && listed_key == name_key(stem)
+}
+
+/// İki `dosya` değeri **aynı dosyayı** hedefleyebilir mi? Bileşenlerden biri
+/// diğerinin soneki ise evet (`ihtar.pdf` ↔ `C:\Davalar\ihtar.pdf`); farklı
+/// klasörlerdeki aynı ad (`C:\a\ihtar.pdf` ↔ `D:\b\ihtar.pdf`) artık ayrı
+/// dosyalardır (F12-T06 genişletmesi 5). Klasör yolu (sonu ayırıcı) hedefsizdir.
+fn values_may_target_same_file(a: &str, b: &str) -> bool {
+    if is_folder_value(a) || is_folder_value(b) {
+        return false;
+    }
+    let a = path_components(a);
+    let b = path_components(b);
+    if a.is_empty() || b.is_empty() {
+        return false;
+    }
+    let (long, short) = if a.len() >= b.len() {
+        (&a, &b)
+    } else {
+        (&b, &a)
+    };
+    let (long_last, long_dirs) = long.split_last().expect("boş değil");
+    let (short_last, short_dirs) = short.split_last().expect("boş değil");
+    let tail = &long_dirs[long_dirs.len() - short_dirs.len()..];
+    if !short_dirs
+        .iter()
+        .zip(tail)
+        .all(|(x, y)| name_key(x) == name_key(y))
+    {
+        return false;
+    }
+    component_name_matches(short_last, long_last) || component_name_matches(long_last, short_last)
+}
+
+/// Seçilen dosya: raporda görünen **ad** ve kullanıcının seçtiği **mutlak
+/// yol** (kimlik). Çekirdek yolu yalnız eşleştirmede kullanır; kalıcı yazma
+/// yoktur.
+#[derive(Debug, Clone, Copy)]
+pub struct SelectedFile<'a> {
+    pub name: &'a str,
+    pub path: &'a str,
 }
 
 impl ManifestRow {
-    /// Dosya **adı** ya da uzantısız gövde eşleşir; satırda yol yazılmışsa
-    /// karşılaştırma son parçayla (dosya adıyla) yapılır. Boş ad (klasör
-    /// yolu) hiçbir dosyayla eşleşmez; ikisi de yoksa `false`.
-    fn matches(&self, file_name: &str) -> bool {
-        let listed = name_key(listed_file_name(&self.file));
-        if listed.is_empty() {
+    /// **Ad** düzeyinde eşleşme (F12-T06 genişletmesi 5 öncesi tek kural):
+    /// son bileşen dosya adı ya da uzantısız gövdeyle eşleşir. Yol taşıyan
+    /// satırda da son bileşen aranır; kimlik ayrımı `matches_path`tedir.
+    fn matches_name(&self, file_name: &str) -> bool {
+        if is_folder_value(&self.file) {
             return false;
         }
-        if listed == name_key(file_name) {
-            return true;
+        let listed = path_components(&self.file);
+        let Some(last) = listed.last() else {
+            return false;
+        };
+        component_name_matches(last, file_name)
+    }
+
+    /// **Yol kimliği** (F12-T06 genişletmesi 5): satırda klasör bileşeni varsa
+    /// eşleşme yalnız seçilen dosyanın yolu aynı bileşenlerle bitiyorsa olur
+    /// (`C:\Davalar\2024\ihtar.pdf` ↛ `/x/2023/ihtar.pdf`). Ad satırı (tek
+    /// bileşen) burada eşleşmez — kimlik bilgisi taşımaz; onu `matches_name`
+    /// çözer. Klasör yolu hiçbir dosyayla eşleşmez.
+    fn matches_path(&self, file_path: &str) -> bool {
+        if is_folder_value(&self.file) {
+            return false;
         }
-        let stem = file_name
-            .rsplit_once('.')
-            .map_or(file_name, |(base, _)| base);
-        !stem.is_empty() && listed == name_key(stem)
+        let listed = path_components(&self.file);
+        if listed.len() < 2 {
+            return false;
+        }
+        let file = path_components(file_path);
+        if file.len() < listed.len() {
+            return false;
+        }
+        let (listed_last, listed_dirs) = listed.split_last().expect("boş değil");
+        let (file_last, file_dirs) = file.split_last().expect("boş değil");
+        if !component_name_matches(listed_last, file_last) {
+            return false;
+        }
+        let tail = &file_dirs[file_dirs.len() - listed_dirs.len()..];
+        listed_dirs
+            .iter()
+            .zip(tail)
+            .all(|(listed, actual)| name_key(listed) == name_key(actual))
     }
 }
 
@@ -103,23 +195,116 @@ pub struct Manifest {
     pub warnings: Vec<String>,
 }
 
-impl Manifest {
+/// Künye listesinin seçilen dosyalara uygulanması (F12-T06 genişletmesi 5).
+/// Tek karşılaştırma kaynağı: `Manifest::resolve`.
+#[derive(Debug)]
+pub struct ManifestResolution<'a> {
+    rows: Vec<Option<&'a ManifestRow>>,
+    ambiguous: Vec<bool>,
+    /// Birden çok dosyaya uyan ve bu yüzden **hiçbirine uygulanmayan** satırlar.
+    pub ambiguous_rows: Vec<String>,
+    /// Uygulanmayan satırlar (hiçbir dosyaya uymadı ya da dosyası başka
+    /// satırla eşleşti). Sıra listenin sırasıdır.
+    pub unused_rows: Vec<String>,
+}
+
+impl<'a> ManifestResolution<'a> {
+    /// `file_index` sırasındaki (seçim sırası) dosyaya uygulanacak satır.
     #[must_use]
-    pub fn row_for(&self, file_name: &str) -> Option<&ManifestRow> {
-        self.rows.iter().find(|row| row.matches(file_name))
+    pub fn row_for(&self, file_index: usize) -> Option<&'a ManifestRow> {
+        self.rows.get(file_index).copied().flatten()
     }
 
-    /// Seçilen dosyaların **hiçbiriyle** eşleşmeyen künye satırlarının `dosya`
-    /// değerleri (F12-T06 genişletmesi 3). Eşleşme kuralı `row_for` ile aynıdır
-    /// (Türkçe harf duyarsız, uzantısız gövde eşleşir); ikinci bir karşılaştırma
-    /// yazılmaz. Boş liste dönerse listedeki her satır en az bir dosyaya uygulandı.
+    /// `file_index` sırasındaki dosyanın **adı** listede birden çok dosyaya
+    /// uydu mu? `true` ise satır uygulanmaz; künye varsayılandan gelir ve
+    /// arayüz bunu söyler.
+    #[must_use]
+    pub fn is_ambiguous(&self, file_index: usize) -> bool {
+        self.ambiguous.get(file_index).copied().unwrap_or(false)
+    }
+}
+
+impl Manifest {
+    /// Satırları seçilen dosyalara **tek turda** çözer. Kural:
+    /// - Satırda klasör bileşeni varsa yalnız **yol soneki** uyan dosyalar
+    ///   adaydır (kimlik); ad satırı için ad eşleşmesi adaydır.
+    /// - Aday **tek** dosya ise satır ona uygulanır; **birden çok** dosya ise
+    ///   satır hiçbirine uygulanmaz ve `ambiguous_rows`ta adıyla görünür
+    ///   (yanlış künye yazmaktansa varsayılan + uyarı).
+    /// - Aday yoksa ya da dosyası başka satırla eşleşmişse `unused_rows`ta
+    ///   görünür.
+    #[must_use]
+    pub fn resolve<'a>(&'a self, files: &[SelectedFile<'_>]) -> ManifestResolution<'a> {
+        let mut rows: Vec<Option<&'a ManifestRow>> = vec![None; files.len()];
+        let mut ambiguous = vec![false; files.len()];
+        let mut ambiguous_rows = Vec::new();
+        let mut unused_rows = Vec::new();
+        for row in &self.rows {
+            // Yol taşıyan satır **kimliktir**: yalnız yol soneki uyan dosyalar
+            // adaydır; ad benzerliğiyle eşleşmez (yanlış klasör = eşleşme yok,
+            // satır kullanılmamış olarak raporlanır). Ad satırı ise adla aranır.
+            let is_path_row = path_components(&row.file).len() >= 2;
+            let candidates: Vec<usize> = if is_path_row {
+                files
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, file)| row.matches_path(file.path))
+                    .map(|(index, _)| index)
+                    .collect()
+            } else {
+                files
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, file)| row.matches_name(file.name))
+                    .map(|(index, _)| index)
+                    .collect()
+            };
+            match candidates.as_slice() {
+                [] => unused_rows.push(row.file.clone()),
+                [only] => {
+                    if rows[*only].is_some() {
+                        unused_rows.push(row.file.clone());
+                    } else {
+                        rows[*only] = Some(row);
+                    }
+                }
+                several => {
+                    ambiguous_rows.push(row.file.clone());
+                    for index in several {
+                        ambiguous[*index] = true;
+                    }
+                }
+            }
+        }
+        ManifestResolution {
+            rows,
+            ambiguous,
+            ambiguous_rows,
+            unused_rows,
+        }
+    }
+
+    /// Tek dosya **adı** için satır (kimlik bilgisi yok → yol satırı
+    /// eşleşmez). `resolve`ün ince sarmalayıcısıdır; ikinci karşılaştırma yok.
+    #[must_use]
+    pub fn row_for(&self, file_name: &str) -> Option<&ManifestRow> {
+        let files = [SelectedFile {
+            name: file_name,
+            path: "",
+        }];
+        self.resolve(&files).row_for(0)
+    }
+
+    /// Seçilen dosya **adlarıyla** hiç eşleşmeyen satırların `dosya` değerleri
+    /// (yol satırları kimlik doğrulanamadığı için kullanılmamış sayılır;
+    /// komut katmanı `resolve` ile tam yolları geçirir).
     #[must_use]
     pub fn unused_rows(&self, file_names: &[&str]) -> Vec<String> {
-        self.rows
+        let files: Vec<SelectedFile<'_>> = file_names
             .iter()
-            .filter(|row| !file_names.iter().any(|name| row.matches(name)))
-            .map(|row| row.file.clone())
-            .collect()
+            .map(|name| SelectedFile { name, path: "" })
+            .collect();
+        self.resolve(&files).unused_rows
     }
 }
 
@@ -501,10 +686,15 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, StorageError> {
             warnings.push(format!("{line_no}. satırda dosya adı yok; atlandı"));
             continue;
         };
-        // Çift kayıt kuralı yol yazımını da görür (F12-T06 genişletmesi 4):
-        // `C:\a\ihtar.pdf` ile `ihtar.pdf` aynı dosyayı hedefler.
-        let name = listed_file_name(&file);
-        if rows.iter().any(|row| row.matches(name)) {
+        // Çift kayıt kuralı **yol kimliğini** görür (F12-T06 genişletmesi 5):
+        // `C:\a\ihtar.pdf` ile `ihtar.pdf` aynı dosyayı hedefleyebilir (biri
+        // diğerinin soneki) → reddedilir. Farklı klasörlerdeki aynı ad
+        // (`C:\a\ihtar.pdf` ↔ `D:\b\ihtar.pdf`) ayrı dosyalardır → geçerlidir;
+        // hangi dosyanın hangi satırı aldığını `resolve` yol sonekiyle çözer.
+        if rows
+            .iter()
+            .any(|row| values_may_target_same_file(&row.file, &file))
+        {
             return Err(manifest_error(format!(
                 "“{file}” listede iki kez geçiyor; hangi satırın geçerli olduğu tahmin edilmez"
             )));
@@ -978,33 +1168,36 @@ mod tests {
             file: "ihtar.pdf".into(),
             ..ManifestRow::default()
         };
-        assert!(row.matches("İHTAR.pdf"), "İ→i katlanmalı");
-        assert!(row.matches("İhtar.PDF"));
-        assert!(row.matches("ihtar.pdf"));
+        assert!(row.matches_name("İHTAR.pdf"), "İ→i katlanmalı");
+        assert!(row.matches_name("İhtar.PDF"));
+        assert!(row.matches_name("ihtar.pdf"));
 
         let upper = ManifestRow {
             file: "İHTAR.pdf".into(),
             ..ManifestRow::default()
         };
-        assert!(upper.matches("ihtar.pdf"), "ters yön de eşleşmeli");
+        assert!(upper.matches_name("ihtar.pdf"), "ters yön de eşleşmeli");
 
         let stem_only = ManifestRow {
             file: "İHTAR".into(),
             ..ManifestRow::default()
         };
-        assert!(stem_only.matches("ihtar.pdf"), "uzantısız gövde eşleşir");
+        assert!(
+            stem_only.matches_name("ihtar.pdf"),
+            "uzantısız gövde eşleşir"
+        );
 
         // Türkçe kural korunur: noktasız `I` küçük harfte `ı` olur; `ı` ile
         // `i` ayrı harftir ve eşleşmez (yanlış satıra bağlanmak daha kötüdür).
-        assert!(!row.matches("IHTAR.pdf"));
-        assert!(!row.matches("ıhtar.pdf"));
+        assert!(!row.matches_name("IHTAR.pdf"));
+        assert!(!row.matches_name("ıhtar.pdf"));
 
         // ASCII adlar eskisi gibi duyarsız.
         let ascii = ManifestRow {
             file: "karar.pdf".into(),
             ..ManifestRow::default()
         };
-        assert!(ascii.matches("KARAR.PDF"));
+        assert!(ascii.matches_name("KARAR.PDF"));
     }
 
     /// macOS/HFS ayrışmış (NFD) yazımda `İ` = `I` + U+0307, `Ş` = `S` + U+0327.
@@ -1016,22 +1209,22 @@ mod tests {
             file: "şişli ihtar.pdf".into(),
             ..ManifestRow::default()
         };
-        assert!(row.matches("ŞİŞLİ İHTAR.PDF"));
+        assert!(row.matches_name("ŞİŞLİ İHTAR.PDF"));
         let decomposed = "S\u{0327}I\u{0307}S\u{0327}LI\u{0307} I\u{0307}HTAR.PDF";
         assert!(
-            row.matches(decomposed),
+            row.matches_name(decomposed),
             "ayrışmış Türkçe harf birleşik biçimle eşleşmeli"
         );
         // Ayrışmış küçük harf de aynı anahtara iner.
         let small = "s\u{0327}i\u{0307}s\u{0327}li\u{0307} i\u{0307}htar.pdf";
-        assert!(row.matches(small));
+        assert!(row.matches_name(small));
         // Türkçe olmayan ayrışmış harf birleştirilmez (kapalı tablo):
         // `é` = `e` + U+0301 eşleşmez — sessiz yanlış eşleşme yok.
         let e_acute = ManifestRow {
             file: "café.pdf".into(),
             ..ManifestRow::default()
         };
-        assert!(!e_acute.matches("cafe\u{0301}.pdf"));
+        assert!(!e_acute.matches_name("cafe\u{0301}.pdf"));
     }
 
     /// Aynı dosya iki kez: `ihtar.pdf` + `İHTAR.pdf` artık **çift kayıt**tır;
@@ -1083,12 +1276,12 @@ mod tests {
         assert!(single.unused_rows(&["KARAR.pdf"]).is_empty());
     }
 
-    /// F12-T06 genişletmesi 4: Excel'e **yol** yapıştıran kullanıcı satırı
-    /// kaybetmez. `dosya` değeri yol olarak yazılmışsa eşleşme son parçanın
-    /// (dosya adının) üzerinden yapılır; klasör yolu (sonu ayırıcı) hiçbir
-    /// dosyayla eşleşmez ve kullanılmayan satır olarak raporlanır.
+    /// F12-T06 genişletmesi 5: `dosya` değeri **yol** olarak yazılabilir; yol
+    /// artık **kimliktir** — eşleşme, seçilen dosyanın yolu aynı bileşenlerle
+    /// bitiyorsa yapılır (son parça tek başına yetmez). Klasör yolu hiçbir
+    /// dosyayla eşleşmez; adla arama yol satırını eşleştirmez.
     #[test]
-    fn manifest_row_with_full_path_matches_by_file_name() {
+    fn manifest_row_with_full_path_matches_the_selected_path() {
         let manifest = parse_manifest(
             "dosya,mahkeme,esas\n\
              C:\\Davalar\\2024\\İHTAR.pdf,Yargıtay,2024/9\n\
@@ -1098,66 +1291,244 @@ mod tests {
         )
         .expect("liste");
 
-        let windows = manifest
-            .row_for("ihtar.pdf")
-            .expect("Windows yolu eşleşmeli");
-        assert_eq!(windows.court.as_deref(), Some("Yargıtay"));
-        assert_eq!(windows.docket_no.as_deref(), Some("2024/9"));
+        let files = [
+            SelectedFile {
+                name: "İHTAR.pdf",
+                path: "C:\\Davalar\\2024\\İHTAR.pdf",
+            },
+            SelectedFile {
+                name: "KİRA.PDF",
+                path: "/Users/av/Davalar/kira.pdf",
+            },
+            SelectedFile {
+                name: "fazla.pdf",
+                path: "C:/Davalar/fazla.pdf",
+            },
+            SelectedFile {
+                name: "karar.pdf",
+                path: "/kasa/2024/karar.pdf",
+            },
+            SelectedFile {
+                name: "başka.pdf",
+                path: "/kasa/başka.pdf",
+            },
+        ];
+        let resolved = manifest.resolve(&files);
         assert_eq!(
-            manifest
-                .row_for("KİRA.PDF")
-                .and_then(|r| r.court.as_deref()),
+            resolved.row_for(0).and_then(|r| r.court.as_deref()),
+            Some("Yargıtay"),
+            "Windows yolu birebir eşleşir"
+        );
+        assert_eq!(
+            resolved.row_for(1).and_then(|r| r.court.as_deref()),
             Some("Asliye Hukuk"),
             "POSIX yol + Türkçe harf duyarsızlığı"
         );
         assert!(
-            manifest.row_for("fazla.pdf").is_some(),
+            resolved.row_for(2).is_some(),
             "ileri eğik çizgili Windows yolu"
         );
-        assert!(manifest.row_for("karar.pdf").is_some(), "göreli yol");
-        assert!(manifest.row_for("başka.pdf").is_none());
+        assert!(
+            resolved.row_for(3).is_some(),
+            "göreli yol mutlak yolun soneki"
+        );
+        assert!(resolved.row_for(4).is_none());
+        assert!(
+            resolved.unused_rows.is_empty(),
+            "her satır bir dosyaya uydu"
+        );
 
-        // Yol yazılmış satır artık kullanılmamış sayılmaz.
-        assert!(manifest
-            .unused_rows(&["ihtar.pdf", "kira.pdf", "fazla.pdf", "karar.pdf"])
-            .is_empty());
+        // Adla arama kimlik doğrulamaz: yol satırı `row_for`ta eşleşmez.
+        assert!(
+            manifest.row_for("ihtar.pdf").is_none(),
+            "yol satırı adla eşleşmez"
+        );
 
         // Sonu ayırıcıyla biten değer klasör yoludur: tahmin yok — hiçbir
         // dosyayla eşleşmez ve raporda kullanılmayan satır olarak görünür.
         let folder = parse_manifest("dosya,mahkeme\nC:\\Davalar\\,Yargıtay\nkira.pdf,Asliye\n")
             .expect("liste");
+        let folder_files = [
+            SelectedFile {
+                name: "ihtar.pdf",
+                path: "C:\\Davalar\\ihtar.pdf",
+            },
+            SelectedFile {
+                name: "kira.pdf",
+                path: "C:\\Davalar\\kira.pdf",
+            },
+        ];
+        let folder_resolved = folder.resolve(&folder_files);
         assert!(
-            folder.row_for("ihtar.pdf").is_none(),
+            folder_resolved.row_for(0).is_none(),
             "klasör yolu dosya adı sayılmaz"
         );
+        assert!(
+            folder_resolved.row_for(1).is_some(),
+            "kira.pdf satırı uygulanır"
+        );
         assert_eq!(
-            folder.unused_rows(&["kira.pdf"]),
+            folder_resolved.unused_rows,
             vec!["C:\\Davalar\\".to_string()]
         );
+        // Klasör adı dosya gövdesine dönüşmez: `C:\Davalar\` satırı
+        // `Davalar.pdf` dosyasına uymaz (klasör hedefsizdir).
+        let named_like_folder = [SelectedFile {
+            name: "Davalar.pdf",
+            path: "/x/Davalar.pdf",
+        }];
+        assert!(folder.resolve(&named_like_folder).row_for(0).is_none());
 
-        // Uzantısız yol eşleşir (gövde kuralı son parçada da geçerli); farklı
-        // uzantı eşleşmez — uzantı hâlâ ayırt eder.
+        // Tek bileşenli klasör değeri de hedefsizdir (`Davalar\`): ad satırı
+        // gibi görünse de sonu ayırıcıdır, dosya gövdesiyle eşleşmez.
+        let bare_folder = parse_manifest("dosya\nDavalar\\\n").expect("liste");
+        let bare = bare_folder.resolve(&named_like_folder);
+        assert!(bare.row_for(0).is_none());
+        assert_eq!(bare.unused_rows, vec!["Davalar\\".to_string()]);
+
+        // Uzantısız gövde kuralı son parçada geçerli; farklı uzantı ayırt eder.
         let stem = parse_manifest("dosya\nC:\\Davalar\\ihtar\n").expect("liste");
-        assert!(stem.row_for("ihtar.pdf").is_some());
+        let stem_files = [SelectedFile {
+            name: "ihtar.pdf",
+            path: "C:\\Davalar\\ihtar.pdf",
+        }];
+        assert!(stem.resolve(&stem_files).row_for(0).is_some());
         let other = parse_manifest("dosya\nC:\\Davalar\\kira.txt\n").expect("liste");
-        assert!(other.row_for("kira.pdf").is_none());
+        let other_files = [SelectedFile {
+            name: "kira.pdf",
+            path: "C:\\Davalar\\kira.pdf",
+        }];
+        assert!(other.resolve(&other_files).row_for(0).is_none());
     }
 
-    /// Yol yazılmış satır çift kayıt kuralını atlamaz: aynı dosyayı iki kez
-    /// hedefleyen satırlar (biri yol, biri ad) reddedilir; farklı klasördeki
-    /// aynı ad da aynı dosya sayılır — hangi satırın geçerli olduğu tahmin
-    /// edilmez (T06 kuralı).
+    /// Çift kayıt kuralı yol **kimliğini** görür (F12-T06 genişletmesi 5):
+    /// aynı dosyayı hedefleyebilen satırlar (biri diğerinin bileşen soneki)
+    /// reddedilir; farklı klasörlerdeki aynı ad artık **ayrı** dosyadır.
     #[test]
-    fn manifest_duplicate_detection_sees_through_paths() {
+    fn manifest_duplicate_detection_uses_path_identity() {
         let err =
             parse_manifest("dosya,mahkeme\nC:\\Davalar\\ihtar.pdf,Yargıtay\nihtar.pdf,Hukuk\n")
                 .expect_err("çift kayıt (yol + ad)");
         assert_eq!(err.code(), "E_MANIFEST");
         assert!(err.to_string().contains("iki kez"), "{err}");
 
-        let err = parse_manifest("dosya\nC:\\a\\İHTAR.pdf\nD:\\b\\ihtar.pdf\n")
-            .expect_err("çift kayıt (farklı klasör)");
+        let err = parse_manifest("dosya\n2024\\ihtar.pdf\nDavalar\\2024\\İHTAR.pdf\n")
+            .expect_err("çift kayıt (sonek)");
         assert_eq!(err.code(), "E_MANIFEST");
+        assert!(err.to_string().contains("iki kez"), "{err}");
+
+        // Farklı klasörlerdeki aynı ad iki ayrı dosyadır: liste geçerlidir.
+        let manifest =
+            parse_manifest("dosya,mahkeme\nC:\\a\\İHTAR.pdf,Yargıtay\nD:\\b\\ihtar.pdf,Hukuk\n")
+                .expect("farklı klasörler ayrı dosyadır");
+        assert_eq!(manifest.rows.len(), 2);
+    }
+
+    /// F12-T06 genişletmesi 5: aynı adlı iki dosya **farklı klasörden**
+    /// seçilirse yol taşıyan satırlar kimlikle ayrışır — her dosya kendi
+    /// satırını alır, çapraz eşleşme olmaz.
+    #[test]
+    fn manifest_path_rows_distinguish_same_named_files_in_different_folders() {
+        let manifest = parse_manifest(
+            "dosya,mahkeme,esas\n\
+             2024\\ihtar.pdf,Yargıtay,2024/9\n\
+             2023/ihtar.pdf,Asliye Hukuk,2023/7\n",
+        )
+        .expect("liste");
+        let files = [
+            SelectedFile {
+                name: "ihtar.pdf",
+                path: "/Users/av/Davalar/2024/ihtar.pdf",
+            },
+            SelectedFile {
+                name: "ihtar.pdf",
+                path: "/Users/av/Davalar/2023/ihtar.pdf",
+            },
+        ];
+        let resolved = manifest.resolve(&files);
+        assert_eq!(
+            resolved.row_for(0).and_then(|r| r.court.as_deref()),
+            Some("Yargıtay"),
+            "2024 satırı 2024 dosyasına"
+        );
+        assert_eq!(
+            resolved.row_for(1).and_then(|r| r.court.as_deref()),
+            Some("Asliye Hukuk"),
+            "2023 satırı 2023 dosyasına"
+        );
+        assert!(resolved.unused_rows.is_empty());
+        assert!(resolved.ambiguous_rows.is_empty());
+        assert!(!resolved.is_ambiguous(0) && !resolved.is_ambiguous(1));
+    }
+
+    /// Aynı adlı dosyalar varken **ad** satırı hangisine ait olduğu
+    /// bilinmediği için hiçbirine uygulanmaz — iki dosyaya aynı künyeyi
+    /// sessizce yazmaz; rapor `ambiguous_rows` ile görünür kılar.
+    #[test]
+    fn manifest_name_only_row_is_not_applied_to_several_same_named_files() {
+        let manifest = parse_manifest("dosya,mahkeme\nihtar.pdf,Yargıtay\n").expect("liste");
+        let files = [
+            SelectedFile {
+                name: "ihtar.pdf",
+                path: "/x/2024/ihtar.pdf",
+            },
+            SelectedFile {
+                name: "ihtar.pdf",
+                path: "/x/2023/ihtar.pdf",
+            },
+        ];
+        let resolved = manifest.resolve(&files);
+        assert!(resolved.row_for(0).is_none(), "belirsiz satır uygulanmaz");
+        assert!(resolved.row_for(1).is_none());
+        assert!(resolved.is_ambiguous(0) && resolved.is_ambiguous(1));
+        assert_eq!(resolved.ambiguous_rows, vec!["ihtar.pdf".to_string()]);
+        assert!(
+            resolved.unused_rows.is_empty(),
+            "belirsiz satır ayrı raporlanır, kullanılmamış sayılmaz"
+        );
+
+        // Tek dosya seçilirse aynı ad satırı uygulanır (regresyon).
+        let single = [SelectedFile {
+            name: "ihtar.pdf",
+            path: "/x/2024/ihtar.pdf",
+        }];
+        let only = manifest.resolve(&single);
+        assert_eq!(
+            only.row_for(0).and_then(|r| r.court.as_deref()),
+            Some("Yargıtay")
+        );
+        assert!(!only.is_ambiguous(0));
+    }
+
+    /// Yol satırı **başka klasördeki** aynı ada uygulanmaz: yanlış klasör →
+    /// satır kullanılmamış olarak raporlanır (tahmin yok).
+    #[test]
+    fn manifest_path_row_does_not_match_another_folder() {
+        let manifest = parse_manifest("dosya,mahkeme\n2024/ihtar.pdf,Yargıtay\n").expect("liste");
+        let files = [SelectedFile {
+            name: "ihtar.pdf",
+            path: "/x/2023/ihtar.pdf",
+        }];
+        let resolved = manifest.resolve(&files);
+        assert!(resolved.row_for(0).is_none());
+        assert_eq!(resolved.unused_rows, vec!["2024/ihtar.pdf".to_string()]);
+        assert!(resolved.ambiguous_rows.is_empty());
+    }
+
+    /// Klasör bileşenleri de Türkçe harf duyarsızdır; ayrışmış (NFD) biçim
+    /// birleşir — tek anahtar `name_key`.
+    #[test]
+    fn manifest_path_rows_fold_turkish_and_decomposed_components() {
+        let manifest = parse_manifest("dosya\nDavalar\\2024\\İHTAR.pdf\n").expect("liste");
+        let path = "/Users/av/DAVALAR/2024/I\u{0307}HTAR.pdf";
+        let files = [SelectedFile {
+            name: "İHTAR.pdf",
+            path,
+        }];
+        assert!(
+            manifest.resolve(&files).row_for(0).is_some(),
+            "ayrışmış İ ve farklı büyüklükteki klasör eşleşmeli"
+        );
     }
 
     #[test]

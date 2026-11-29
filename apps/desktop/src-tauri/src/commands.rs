@@ -5796,6 +5796,11 @@ pub struct BulkImportItemView {
     /// düştü (hata zaten `code`/`message` ile raporlanır). `Some(false)`
     /// sessiz kalmaz: varsayılan künyenin kullanıldığı arayüzde yazılır.
     pub manifest_matched: Option<bool>,
+    /// Künye satırı bu dosyanın **adını** taşıyor ama aynı adlı birden çok
+    /// dosya seçilmiş: satır hangisine ait olduğu bilinmediği için
+    /// **uygulanmadı** (F12-T06 genişletmesi 5). `manifest_matched` bu
+    /// durumda `Some(false)`dur; arayüz nedenini ayrı yazar.
+    pub manifest_ambiguous: bool,
     pub code: Option<String>,
     pub message: Option<String>,
 }
@@ -5809,13 +5814,26 @@ pub struct BulkImportReport {
     /// (`manifest_matched == Some(false)`); varsayılan künye kullanıldı.
     pub manifest_unmatched: usize,
     /// Listede olup seçilen dosyaların hiçbiriyle eşleşmeyen satırların
-    /// `dosya` değerleri (Türkçe harf duyarsız, `row_for` ile aynı kural).
+    /// `dosya` değerleri (Türkçe harf duyarsız, yol kimliği `resolve` ile
+    /// aynı kural).
     pub manifest_unused_rows: Vec<String>,
+    /// Aynı adlı birden çok dosyaya uyduğu için **uygulanmayan** satırların
+    /// `dosya` değerleri; satıra yol yazılırsa ayrışır (F12-T06 genişletmesi 5).
+    pub manifest_ambiguous_rows: Vec<String>,
     pub items: Vec<BulkImportItemView>,
     pub created: usize,
     pub duplicates: usize,
     pub conflicts: usize,
     pub failed: usize,
+}
+
+/// Bir dosyaya künye listesinden ne uygulanacağı (tek turda çözülür).
+struct BulkManifestBinding<'a> {
+    /// Liste verildi mi? `false` ise `manifest_matched` alanı `None` kalır.
+    given: bool,
+    /// Satır adı birden çok dosyaya uydu (uygulanmadı).
+    ambiguous: bool,
+    row: Option<&'a dim_storage::ManifestRow>,
 }
 
 fn bulk_error(file_name: &str, code: &str, message: &str) -> BulkImportItemView {
@@ -5828,6 +5846,7 @@ fn bulk_error(file_name: &str, code: &str, message: &str) -> BulkImportItemView 
         char_count: 0,
         needs_review: false,
         manifest_matched: None,
+        manifest_ambiguous: false,
         code: Some(code.to_string()),
         message: Some(message.to_string()),
     }
@@ -5911,19 +5930,28 @@ pub fn precedent_bulk_import(
         manifest = Some(parsed);
     }
 
-    // Künye listesi verildiyse, listede olup seçilen dosyaların hiçbiriyle
-    // eşleşmeyen satırlar **adıyla** raporlanır: yazım hatası sessiz kalmaz.
+    // Künye listesi verildiyse satırlar **tek turda** çözülür: yol kimliği
+    // (`C:\Davalar\2024\ihtar.pdf`) aynı adlı dosyaları ayırır; yalnız ad
+    // taşıyan satır birden çok dosyaya uyarsa hiçbirine uygulanmaz ve
+    // raporlanır (F12-T06 genişletmesi 5).
     let file_names: Vec<String> = input
         .files
         .iter()
         .map(|raw| selected_file_name(raw))
         .collect();
-    let manifest_unused_rows = match manifest.as_ref() {
-        Some(parsed) => {
-            let refs: Vec<&str> = file_names.iter().map(String::as_str).collect();
-            parsed.unused_rows(&refs)
-        }
-        None => Vec::new(),
+    let selected: Vec<dim_storage::SelectedFile<'_>> = input
+        .files
+        .iter()
+        .zip(file_names.iter())
+        .map(|(path, name)| dim_storage::SelectedFile { name, path })
+        .collect();
+    let resolution = manifest.as_ref().map(|parsed| parsed.resolve(&selected));
+    let (manifest_unused_rows, manifest_ambiguous_rows) = match resolution.as_ref() {
+        Some(resolved) => (
+            resolved.unused_rows.clone(),
+            resolved.ambiguous_rows.clone(),
+        ),
+        None => (Vec::new(), Vec::new()),
     };
 
     let guard = state.lock();
@@ -5931,13 +5959,22 @@ pub fn precedent_bulk_import(
     let mut worker = spawn_worker(WorkerKind::Extract)?;
 
     let mut items = Vec::with_capacity(input.files.len());
-    for (raw, file_name) in input.files.iter().zip(file_names.iter()) {
+    for (index, raw) in input.files.iter().enumerate() {
         let path = Path::new(raw);
+        let binding = BulkManifestBinding {
+            given: resolution.is_some(),
+            ambiguous: resolution
+                .as_ref()
+                .is_some_and(|resolved| resolved.is_ambiguous(index)),
+            row: resolution
+                .as_ref()
+                .and_then(|resolved| resolved.row_for(index)),
+        };
         let outcome = import_one_precedent(
-            file_name,
+            &file_names[index],
             path,
             &input.defaults,
-            manifest.as_ref(),
+            &binding,
             &mut worker,
             db,
         );
@@ -5951,6 +5988,7 @@ pub fn precedent_bulk_import(
         manifest_warnings,
         manifest_unmatched,
         manifest_unused_rows,
+        manifest_ambiguous_rows,
         items,
         created: 0,
         duplicates: 0,
@@ -5972,7 +6010,7 @@ fn import_one_precedent(
     file_name: &str,
     path: &Path,
     defaults: &BulkImportDefaults,
-    manifest: Option<&dim_storage::Manifest>,
+    binding: &BulkManifestBinding<'_>,
     worker: &mut WorkerClient,
     db: &Database,
 ) -> BulkImportItemView {
@@ -6057,7 +6095,7 @@ fn import_one_precedent(
         );
     }
 
-    let row = manifest.and_then(|value| value.row_for(file_name));
+    let row = binding.row;
     let court = row
         .and_then(|r| r.court.clone())
         .or_else(|| Some(defaults.court.trim().to_string()).filter(|v| !v.is_empty()));
@@ -6111,8 +6149,10 @@ fn import_one_precedent(
             char_count: result.char_count,
             needs_review: result.needs_review,
             // Liste verildiyse eşleşme sonucu rapora yazılır: `false` sessiz
-            // kalmaz, arayüzde “varsayılan künye kullanıldı” olarak görünür.
-            manifest_matched: manifest.map(|_| row.is_some()),
+            // kalmaz, arayüzde “varsayılan künye kullanıldı” olarak görünür;
+            // belirsizlik (`ambiguous`) ayrı alanda, nedeniyle yazılır.
+            manifest_matched: binding.given.then_some(row.is_some()),
+            manifest_ambiguous: binding.ambiguous,
             code: None,
             message: None,
         },

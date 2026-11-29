@@ -1083,6 +1083,12 @@ export type BulkImportItem = {
    * `false` ise varsayılan künye kullanıldı — arayüz bunu yazar.
    */
   manifestMatched: boolean | null;
+  /**
+   * Künye satırı bu dosyanın adını taşıyor ama aynı adlı birden çok dosya
+   * seçilmiş: satır hangisine ait olduğu bilinmediği için uygulanmadı
+   * (F12-T06 genişletmesi 5). `manifestMatched` bu durumda `false`tur.
+   */
+  manifestAmbiguous: boolean;
   code: string | null;
   message: string | null;
 };
@@ -1094,6 +1100,8 @@ export type BulkImportReport = {
   manifestUnmatched: number;
   /** Listede olup seçilen dosyalarla eşleşmeyen satırların dosya değerleri. */
   manifestUnusedRows: string[];
+  /** Aynı adlı birden çok dosyaya uyduğu için uygulanmayan satırlar. */
+  manifestAmbiguousRows: string[];
   items: BulkImportItem[];
   created: number;
   duplicates: number;

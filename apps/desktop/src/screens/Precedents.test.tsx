@@ -584,6 +584,7 @@ const REPORT: BulkImportReport = {
   manifestWarnings: ["2 satır okundu"],
   manifestUnmatched: 0,
   manifestUnusedRows: [],
+  manifestAmbiguousRows: [],
   items: [
     {
       fileName: "a.pdf",
@@ -594,6 +595,7 @@ const REPORT: BulkImportReport = {
       charCount: 4200,
       needsReview: false,
       manifestMatched: true,
+      manifestAmbiguous: false,
       code: null,
       message: null,
     },
@@ -606,6 +608,7 @@ const REPORT: BulkImportReport = {
       charCount: 0,
       needsReview: true,
       manifestMatched: true,
+      manifestAmbiguous: false,
       code: null,
       message: null,
     },
@@ -618,6 +621,7 @@ const REPORT: BulkImportReport = {
       charCount: 0,
       needsReview: false,
       manifestMatched: null,
+      manifestAmbiguous: false,
       code: "E_IMPORT",
       message: "metin yok",
     },
@@ -1158,6 +1162,59 @@ describe("emsal ekranı davranışı", () => {
     expect(screen.getAllByText(t("precedents.bulkManifestDefault"))).toHaveLength(1);
     expect(screen.getByText("yeni.pdf")).toBeTruthy();
     expect(screen.getByText("eslesen.pdf")).toBeTruthy();
+  });
+
+  it("aynı adlı dosyalarda belirsiz künye satırını nedenle yazar, genel uyarıyı kullanmaz", async () => {
+    const ambiguous: BulkImportReport = {
+      ...REPORT,
+      manifestUnmatched: 1,
+      manifestUnusedRows: [],
+      manifestAmbiguousRows: ["ihtar.pdf"],
+      items: [
+        {
+          ...REPORT.items[0]!,
+          fileName: "2024-ihtar.pdf",
+          manifestMatched: false,
+          manifestAmbiguous: true,
+        },
+      ],
+      created: 1,
+      duplicates: 0,
+      conflicts: 0,
+      failed: 0,
+    };
+    mocks.precedentBulkImport.mockResolvedValue(ambiguous);
+    setup({ openDialogResult: null });
+    await screen.findByText(t("precedents.libraryCount", { count: 1 }));
+
+    mocks.openDialog
+      .mockResolvedValueOnce(["/tmp/2024/ihtar.pdf"])
+      .mockResolvedValueOnce("/tmp/kunye.csv");
+
+    fireEvent.click(screen.getByRole("button", { name: t("precedents.bulkPick") }));
+    expect(
+      await screen.findByRole("button", {
+        name: t("precedents.bulkPicked", { count: 1 }),
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("precedents.bulkPickManifest") }));
+    expect(
+      await screen.findByRole("button", {
+        name: t("precedents.bulkManifestChosen", { name: "kunye.csv" }),
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("precedents.bulkRun") }));
+
+    await waitFor(() => expect(mocks.precedentBulkImport).toHaveBeenCalledTimes(1));
+    // Uygulanmayan satır adıyla görünür ve nedeni söylenir.
+    expect(
+      await screen.findByText(
+        t("precedents.bulkManifestAmbiguous", { files: "ihtar.pdf" }),
+      ),
+    ).toBeTruthy();
+    expect(screen.getByText(t("precedents.bulkManifestSameName"))).toBeTruthy();
+    // Belirsiz dosyada genel “satır yok” metni yazılmaz (yanlış neden olurdu).
+    expect(screen.queryByText(t("precedents.bulkManifestDefault"))).toBeNull();
   });
 
   it("atıf kontrolü boyutları ayrı yazar; boş atıf gönderilmez, kontrol tam sözleşmeyle kaydedilir", async () => {

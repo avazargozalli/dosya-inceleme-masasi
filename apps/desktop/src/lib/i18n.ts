@@ -1864,6 +1864,8 @@ export const tr = {
     bulkManifestDefault: "künye listesinde bu dosya için satır yok · varsayılan künye kullanıldı",
     bulkManifestUnmatched: "{count} dosya künye listesiyle eşleşmedi; bu dosyalarda varsayılan künye kullanıldı.",
     bulkManifestUnused: "Künye listesinde seçilen dosyalarla eşleşmeyen satır(lar): {files} — bu satırlar uygulanmadı.",
+    bulkManifestAmbiguous: "Künye listesindeki şu satır(lar) aynı adlı birden çok dosyaya uyuyor: {files} — hangi dosyaya ait olduğu bilinmediği için uygulanmadı; satıra dosya yolu yazın.",
+    bulkManifestSameName: "aynı adlı birden çok dosya var · künye satırı hangisine ait olduğu bilinmiyor · varsayılan künye kullanıldı",
     bulkConflictNote: "Çakışan nüshalar ayrı sürüm olarak eklendi ve “farklı metin” rozetiyle işaretlendi; sessiz birleştirme yapılmadı. İki metni karşılaştırmadan biri silinmemelidir.",
     corpusTitle: "Toplu korpus dağıtımı",
     corpusSub: "Yalnız yeniden dağıtım izni kayıtlı tam metinler · ağ isteği yok, dosya seçilen konuma yazılır",

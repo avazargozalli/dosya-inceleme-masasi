@@ -1205,6 +1205,13 @@ export function Precedents() {
                 })}
               </p>
             ) : null}
+            {bulkReport.manifestAmbiguousRows.length > 0 ? (
+              <p className="hint" style={{ margin: 0 }}>
+                {t("precedents.bulkManifestAmbiguous", {
+                  files: bulkReport.manifestAmbiguousRows.join(", "),
+                })}
+              </p>
+            ) : null}
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {bulkReport.items.map((item) => (
                 <div
@@ -1213,7 +1220,9 @@ export function Precedents() {
                   style={{ justifyContent: "space-between", padding: "6px 8px", border: "1px solid var(--line)", borderRadius: "var(--radius)" }}
                 >
                   <span className="small">{item.fileName}</span>
-                  {item.manifestMatched === false ? (
+                  {item.manifestAmbiguous ? (
+                    <span className="hint">{t("precedents.bulkManifestSameName")}</span>
+                  ) : item.manifestMatched === false ? (
                     <span className="hint">{t("precedents.bulkManifestDefault")}</span>
                   ) : null}
                   <span className={`badge ${bulkOutcomeTone(item)}`}>{bulkOutcomeLabel(item)}</span>

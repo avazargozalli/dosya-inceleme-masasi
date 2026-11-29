@@ -2255,6 +2255,7 @@ fn manifest_unmatched_count_counts_only_confirmed_misses() {
         char_count: 1,
         needs_review: false,
         manifest_matched,
+        manifest_ambiguous: false,
         code: None,
         message: None,
     };
