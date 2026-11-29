@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür** (2026-11-29) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir** (`C:\Davalar\ihtar.pdf` → son parça eşleşir, klasör yolu eşleşmez) (2026-11-29) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -3760,3 +3760,80 @@ değiştirmez; (e) uygulama tek dilli (Türkçe) — yeni metinler tek sözlükt
 (f) **gerçek Excel/Windows dosyası ve gerçek Tauri içe alma penceresiyle
 uçtan uca denenmedi** (birim + jsdom ölçüldü) — insan bekliyor; (g) görsel QA
 **insan bekliyor**.
+
+**Not (genişletme 4, 2026-11-29):** (a) sınırı **kapandı** — satıra yol
+yazılırsa eşleşme artık **son parçadan** (dosya adından) yapılır; (b) sınırı
+aynen sürüyor: aynı ada sahip iki dosya farklı klasörlerden seçilirse ikisi
+de aynı satırı kullanır (kimlik ayrımı ayrı iş).
+
+## F12-T06 genişletmesi 4 — künye listesinde dosya **yolu** (2026-11-29)
+
+**Dilim (F12-T06 genişletmesi 4; şema değişmedi; API yanıtı ve arayüz
+değişmedi; yazma davranışı aynı):** genişletme 3 eşleşmeyen satırı görünür
+yaptı ama **yol yazılmış satır hâlâ kayıptı**: `dosya` sütununa Excel'e yol
+yapıştıran kullanıcının satırı (`C:\Davalar\2024\İHTAR.pdf`) hiçbir dosyayla
+eşleşmiyor, içe alma sessizce **varsayılan künyeyle** yazıyordu (yanlış
+mahkeme/esas riski; genişletme 3 bunu yalnız *raporluyordu*, satırı
+kullanmıyordu). Kural:
+
+- `dosya` değeri **yol** olarak yazılabilir; eşleşme **son parçanın** (dosya
+  adının) üzerinden yapılır — Windows `\`, POSIX `/`, karışık yazım dahil
+  (`C:\Davalar\2024\İHTAR.pdf`, `/Users/av/Davalar/kira.pdf`,
+  `C:/Davalar/fazla.pdf`, `2024/karar.pdf`). Ayırıcı yoksa değer dosya adı
+  sayılır (T06 sözleşmesi aynen).
+- Sonu ayırıcıyla biten değer **klasör yoludur**: hiçbir dosyayla eşleşmez
+  (tahmin yok) ve `unused_rows` ile raporda **adıyla** görünür.
+- Uzantısız gövde kuralı son parçada da geçerlidir (`C:\a\ihtar` ↔
+  `ihtar.pdf`); farklı uzantı ayırt eder (`C:\a\kira.txt` ↛ `kira.pdf`).
+- Çift kayıt kapısı **aynı** kuralı kullanır: `C:\Davalar\ihtar.pdf` +
+  `ihtar.pdf`, ya da iki farklı klasörde aynı ad → `E_MANIFEST` “iki kez”;
+  hangi satırın geçerli olduğu tahmin edilmez.
+- Tek karşılaştırma: yeni `listed_file_name` (son parça) + mevcut `name_key`
+  (Türkçe birleştirme + küçük harf) + `ManifestRow::matches`; `row_for`,
+  `unused_rows` ve çift kayıt kapısı **aynı** yolu kullanır — ikinci
+  karşılaştırma yok.
+
+**Kanıt.** Kırmızı-önce **2/2 KIRMIZI** (`dim-t16a-red.log`: Windows yolu
+`row_for` ile eşleşmiyor; `C:\Davalar\ihtar.pdf` + `ihtar.pdf` çift kayıt
+olarak görülmüyor — ikinci testte liste **kabul edildi**, iki satır da
+yazıldı). Düzeltmeden sonra çekirdek `precedent_import` **26/26** (24 → 26;
+iki yeni test: yol aileleri + klasör/uzantı negatifleri ve çift kayıt
+ailesi); `cargo clippy -p dim-storage --all-targets -- -D warnings` ve
+`rustfmt --check` temiz. Yerel tam lib paketi **894 passed · 1 ignored ·
+904,77 s** (`dim-t16a-libtest.log`; ağaçta başka ajanın commit'siz 2 testi →
+CI 892).
+
+**Kapı (`scratch/dim-t16a-gate.py`, log `dim-t16a-gate-v2.log`):** taban dört
+hedef YEŞİL; **7/7 KANIT · EŞLEŞMEDİ 0 — ilk koşuda**. M1 yol ayrıştırması
+kalkar (ham değer), M2 yalnız `/` ayırıcısı, M3 yalnız `\` ayırıcısı, M4 çift
+kayıt kapısı ham değerle karşılaştırır, M5 uzantı iki taraftan da atılır
+(gevşetme: farklı uzantı yanlış satıra bağlanır), M6 kullanılmayan satır
+raporu ham ad karşılaştırır, M7 klasör yolu bütün dosyalara uygulanır
+(tahmin). Her satırda hedef test adı; geri yazım sha256 `0285f0b3…`
+**birebir**. Dürüst ara adım: ilk kapı koşusu `ba0e8034…` sha'sında **7/7**
+vermişti, ardından clippy `manual_pattern_char_comparison` uyarısı için
+`rsplit` deseni `['/', '\\']` oldu → kapı **son kaynakta yeniden koşuldu**
+(M2/M3 desenleri yeni biçime göre güncellendi); ilk koşunun hükümleri son
+kaynak için kanıt sayılmadı.
+
+**CI (ölçüldü, iş iş):** kod `6eb0213` (tek dosya, **+108/−7**) → run
+**`46309335135` 10/10 YEŞİL**: `dim-storage` **892** iki OS'ta (`1 ignored`):
+macos-15 **578,53 s** / ubuntu-latest **1.095,94 s** (890 → 892 = bu dilimin
+iki testi); `arayüz` 67 dosya / **1513** test, paket `index-BT76KzAK.js`
+**736,08 kB** / gzip **195,24 kB** (değişmedi — arayüz kodu değişmedi);
+`masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**, gerçek
+worker testleri 5/5 yeşil; kalan yedi iş yeşil.
+
+**Dürüst sınırlar:** (a) eşleştirme **son parça** üzerinden: aynı adlı iki
+dosya farklı klasörden seçilirse ikisi de aynı satırı kullanır (kimlik
+ayrımı bu dilimin dışında); (b) `\` ya da `/` içeren **her** değer yol
+sayılır — `dosya` sütununa eğik çizgili bir numara (`2024/9`) yazılırsa son
+parça (`9`) aranır, eşleşmez ve raporda görünür (sessiz yanlış eşleşme yok);
+(c) hücrenin **içindeki** literal tırnak (`"C:\a\ihtar.pdf"`) yol sayılmaz —
+CSV tırnakları ayrıştırıcıda çözülür, hücrede kalan tırnak dosya adının
+parçası olur ve eşleşmez; (d) UNC / `\\?\` uzun yol önekleri ayrıca test
+edilmedi (son parça kuralı gereği eşleşmesi beklenir — **ölçülmedi**);
+(e) klasör yolu satırı içe almayı **engellemez**, yalnız kullanılmayan satır
+olarak raporlanır; (f) **gerçek Excel/Windows dosyası ve gerçek Tauri içe
+alma penceresiyle uçtan uca denenmedi** — birim testleri gerçek CSV
+metniyle, pencere **insan bekliyor**; (g) görsel QA **insan bekliyor**.
