@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez (2026-11-29) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -85,6 +85,9 @@ ve `conflict_with_version_id`; `(precedent_id, body_hash)` indeksi.
 - `parse_manifest` — bağımlılıksız RFC 4180'e yakın CSV: tırnaklı alan,
   kaçırılmış tırnak, alan içi satır sonu, BOM. Türkçe/İngilizce başlıklar;
   bilinmeyen sütun ve aynı dosya adının tekrarı `E_MANIFEST` ile reddedilir.
+  **Ayırıcı başlıktan** seçilir (virgül/noktalı virgül/sekme; karışıksa tahmin
+  yok); **kodlama** UTF-8 ya da Windows-1254'tür (`parse_manifest_bytes`,
+  2026-11-29 — aşağıdaki bölüm).
 - `precedent_bulk_import` (Tauri): dosya seçimi → `dim_ingest::detect` →
   worker `extract_text` → künye (CSV satırı, yoksa varsayılan) → kasa yazımı.
   Mutlak yol, 200 dosya ve 250 MiB sınırları; görüntü dosyası reddi; boş
@@ -3548,3 +3551,74 @@ grapheme-cluster segmentation değildir; (d) kapsam yalnız konumlayıcının ik
 katmanı — tire/ligatür/kesme işareti katmanları zaten `mapped_span` okuyordu
 (T14u/T14ab/T14r), değişmedi; (e) eşleşme **metin eşleşmesi**, anlam değil;
 rapor kalıcı değil; (f) gerçek Tauri penceresi + görsel QA **insan bekliyor**.
+
+## F12-T06 genişletmesi — künye listesi: noktalı virgül (Türkçe Excel) ve Windows-1254 (2026-11-29)
+
+**Ölçülen kusur (aynı kullanıcı yolunda iki katman).** Türkçe Windows'ta Excel'in
+"CSV (Comma delimited)" çıktısı hem **noktalı virgülle** ayırır (bölgesel liste
+ayırıcısı `;`) hem de **Windows-1254** kodlar (ANSI). `parse_manifest` yalnız
+virgül biliyordu: başlığın tamamı tek hücre oluyor, içe alma `E_MANIFEST`
+"bilinmeyen sütun" ile düşüyordu. Ayrıca Tauri komutu dosyayı `read_to_string`
+ile okuyordu — geçerli UTF-8 olmayan liste "Künye listesi UTF-8 okunamadı." ile
+reddediliyordu. Yani avukatın Excel'den kaydettiği künye listesi **hiç
+kullanılamıyordu** (ölçüm: `scratch/dim-t14an-red1.log`, `dim-t14an-red2.log`).
+
+**Kural.**
+
+- **Ayırıcı başlık kaydından** seçilir, yalnız **tırnak dışında**: virgül,
+  noktalı virgül veya sekme. Hiç aday yoksa virgül (tek sütunlu liste de
+  geçerlidir). Birden çok aday varsa hangisinin kastedildiği **tahmin
+  edilmez** — yanlış ayırıcı sessiz veri kayması üretirdi; açık `E_MANIFEST`
+  döner. Ayırıcı tırnak içindeki alanı bölmez; virgül, noktalı virgül
+  ayırıcılı dosyada düz karakterdir.
+- **Kodlama:** önce UTF-8; geçerli değilse **Windows-1254** (tek bayt tablosu
+  0x80–0xFF). Tanımsız bayt (0x81, 0x8D, 0x8E, 0x8F, 0x90, 0x9D, 0x9E)
+  sessizce değiştirilmez: `E_MANIFEST` + bayt ve konum yazılır. Geçerli UTF-8
+  yeniden yorumlanmaz (Windows-1254 yalnız yedektir).
+- `Manifest.hash` çözülmüş metinden hesaplanır: aynı metin aynı hash'i verir.
+- Çözüm ve ayrıştırma **tek yerde** (`parse_manifest_bytes` → `decode_manifest_text`
+  → `parse_manifest`); Tauri komutu artık bayt okur, kendi kodlama kuralı yok.
+
+**Testler/yerel.** Yeni **7** test (`precedent_import` 12 → **19**): noktalı
+virgüllü Türkçe Excel listesi (BOM + tırnak içinde `;` ve `,`), sekmeli liste,
+karışık ayırıcı reddi (mesaj ayırıcıyı adlandırır), tek sütunlu listenin virgül
+varsayılanı (regresyon), Windows-1254 baytlarıyla çözüm (ı/ş/Ö/ç/ü), UTF-8'in
+yeniden yorumlanmaması, tanımsız baytın konumuyla reddi. Kırmızı-önce **5/5
+KIRMIZI** (3 ayırıcı + 2 kodlama; 2 negatif kontrol yeşil):
+`scratch/dim-t14an-red1.log`, `dim-t14an-red2.log`; düzeltmeden sonra
+**19/19** (`dim-t14an-green3.log`). Tam paket: **887 passed · 1 ignored ·
+918,74 s** (`scratch/dim-t14an-libtest.log`; ağaçta başka ajanın commit'siz
+2 testi → CI **885** ölçüldü).
+
+**Kapı (`scratch/dim-t14an-gate.py`, log `dim-t14an-gate-v3.log`):** taban
+19 test YEŞİL; **8/8 KANIT · EŞLEŞMEDİ 0** — M1 ayırıcı hep virgül, M2 karışık
+ayırıcıda tahmin, M3 ayırıcı tırnak içinde de böler, M4 Windows-1254 yedeği
+kapalı, M5 tanımsız bayt sessizce değiştirilir, M6 UTF-8 de tek bayt gibi
+çözülür, M7 sekme aday değil, M8 ayırıcısız başlık reddedilir; her satırda
+hedef test adı, geri yazım sha256 `a42f9080…` **birebir**. Dürüst olay: ilk
+kapı koşusu karşılaştırma hatası yüzünden **0/8** verdi (hedefler gerçekten
+kırılıyordu, betik satırları birebir eşleştiriyordu) → betik düzeltilip kapı
+**baştan** koşuldu; ilk koşunun hükümleri kanıt sayılmadı. İkinci koşu (v2)
+kod aynıyken yapıldı; yorum satırları eklendikten sonra kapı **v3** ile son
+sha üzerinde yeniden ölçüldü — 8/8 yine KANIT.
+
+**CI (ölçüldü):** kod `bc37926` → run **`46273672640` 10/10 YEŞİL** — `dim-storage`
+**885** iki OS'ta (`1 ignored`): macos-15 768,63 s / ubuntu-latest 1.125,01 s; `arayüz` **67 dosya / 1512 test**, paket
+`index-CbamUktf.js` 735,31 kB / gzip 195,07 kB (değişmedi — arayüz kodu değişmedi); kalan sekiz iş yeşil.
+
+**Dürüst sınırlar:** (a) ayırıcı ailesi **kapalı**: virgül, noktalı virgül,
+sekme; başka ayırıcı (ör. `|`) desteklenmez, açık hatayla düşer; (b) Excel'in
+`sep=;` sihirli ilk satırı ve UTF-16 "Unicode Text" çıktısı kapsam dışı — bu
+dosyalar sessizce yorumlanmaz, tanınmayan başlıkla reddedilir; (c) Windows-1254
+bir **varsayımdır**: UTF-8 olmayan her dosya cp1254 sayılır; ISO-8859-9 Türkçe
+harflerde aynı baytları kullandığı için çalışır, 0x80–0x9F noktalama farkı
+görünebilir; UTF-8'in tek baytı bozulursa cp1254 çözümü mojibake üretebilir —
+başlık tanınmazsa hata verir, sessiz içe alma olmaz; (d) `Manifest.hash`
+çözülmüş metindendir, ham baytların hash'i değildir; (e) yalnız künye listesi —
+belge metinleri ayrı yoldan gelir; (f) **gerçek Excel/Windows dosyasıyla uçtan
+uca denenmedi** (birim testleri gerçek cp1254 baytlarıyla; gerçek Excel çıktısı
+ve Windows **insan bekliyor**); (g) görsel QA **insan bekliyor**. Ölçülen
+sonraki aday (düzeltilmedi): `ManifestRow::matches` yalnız **ASCII** küçük/büyük
+harf duyarsız — ölçüm probu: `ihtar.pdf` satırı `ihtar.pdf` ile eşleşiyor,
+`İHTAR.pdf` ile **eşleşmiyor** (`scratch/dim-t14an-probe.log`); eşleşmeyen
+satırda `row_for` `None` döner ve varsayılan künye kullanılır (`commands.rs`).
