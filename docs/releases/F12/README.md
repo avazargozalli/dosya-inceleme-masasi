@@ -3898,7 +3898,7 @@ testi sözleşme değişikliğiyle yeniden yazıldı); `clippy -p dim-storage
 --all-targets -- -D warnings` + iki manifest `rustfmt --check` temiz; masaüstü
 test kapısı **yeşil · 54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**; tam lib
 **898 passed · 1 ignored · 949,28 s** (`dim-t17-libtest.log`; ağaçta başka ajanın v69 migration'ı ve testleri var → CI sayısı ayrı ölçülür); arayüz `Precedents.test.tsx` **68** (67 → 68), tam paket **67 dosya /
-1517 test yeşil** (ağaçta başka ajanın 4 testi → CI 1513), `tsc --noEmit` temiz.
+1517 test yeşil** (ağaçta başka ajanın 3 testi → CI 1514), `tsc --noEmit` temiz.
 
 **CI (ölçüldü, iş iş):** kod `c46a552` (8 dosya, **+588/−100**) → run **`46321983644` 10/10 YEŞİL** — `dim-storage` **896** iki OS'ta (`1 ignored`): macos-15 **596,41 s** / ubuntu-latest **1.327,78 s** (892 → 896 = bu dilimin 4 testi); `arayüz` 67 dosya / **1514** test (1513 → 1514), paket `index-CmXiKRxt.js` **736,70 kB** / gzip **195,36 kB** (önce 736,08/195,24); `masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**; kalan yedi iş yeşil.
 
