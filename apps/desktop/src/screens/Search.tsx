@@ -21,6 +21,7 @@ import {
   canLoadMore,
   DATE_ROLE_LABELS,
   describeFilters,
+  documentStatusLabel,
   EMPTY_SEARCH_FILTERS,
   filtersStale,
   mergeHits,
@@ -687,7 +688,7 @@ export function Search() {
                       {hit.documentType ? <span className="badge plain">{hit.documentType}</span> : null}
                       <span className="badge plain">{textOriginLabel(hit.textOrigin)}</span>
                       {hit.documentStatus && hit.documentStatus !== "active" ? (
-                        <span className="badge plain">{hit.documentStatus}</span>
+                        <span className="badge plain">{documentStatusLabel(hit.documentStatus)}</span>
                       ) : null}
                       {hit.tags.map((tag) => (
                         <span key={`${hit.segmentId}-${tag}`} className="badge plain">#{tag}</span>

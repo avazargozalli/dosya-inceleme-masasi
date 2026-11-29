@@ -489,6 +489,46 @@ describe("arama ekranı davranışı", () => {
   });
 
   /**
+   * F04-T08 — arama sonucu **belge durumu** rozeti ham çekirdek enum'unu
+   * (`archived`/`quarantined`) yazıyordu; Türkçe arayüzde İngilizce token
+   * görünüyordu. Rozet yalnız etkin olmayan durumu gösterir (istisna rozeti).
+   */
+  it("belge durumu rozeti ham enum değil, okunur Türkçe etiket gösterir", async () => {
+    setup({
+      pages: [
+        page({
+          hits: [
+            hit({ segmentId: "aaaaaaaa-1" }),
+            hit({
+              segmentId: "bbbbbbbb-2",
+              documentId: "d2",
+              documentName: "Arşivdeki belge",
+              documentStatus: "archived",
+            }),
+            hit({
+              segmentId: "cccccccc-3",
+              documentId: "d3",
+              documentName: "Bilinmeyen durumlu belge",
+              documentStatus: "legacy_state",
+            }),
+          ],
+          returned: 3,
+        }),
+      ],
+    });
+    await waitFor(() => expect(mocks.documentList).toHaveBeenCalledWith("c1"));
+    await searchFor("kira");
+
+    // Arşivli belge Türkçe etiketle görünür; ham `archived` ekrana yazılmaz.
+    expect(await screen.findByText("Arşivlenmiş")).toBeTruthy();
+    expect(screen.queryByText("archived")).toBeNull();
+    // Bilinmeyen değer gizlenmez (çekirdek yeni bir durum eklerse veri kaybolmaz).
+    expect(screen.getByText("legacy_state")).toBeTruthy();
+    // Etkin belgede durum rozeti çıkmaz (rozet istisnayı gösterir).
+    expect(screen.queryByText("active")).toBeNull();
+  });
+
+  /**
    * F12-T14w — dosya sonucu da kütüphaneyle **aynı** vurguyu çizer: kart
    * eskiden eşleşmeyi birebir `indexOf` ile arıyordu ve `İfade` köprüsüyle
    * (`kredi kartı` ↔ `Kredi-kartı`) bulunan eşleşme vurgusuz kalıyordu.

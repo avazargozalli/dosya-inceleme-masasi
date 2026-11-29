@@ -6,6 +6,7 @@ import {
   canLoadMore,
   canonicalFilters,
   describeFilters,
+  documentStatusLabel,
   EMPTY_SEARCH_FILTERS,
   filtersEqual,
   filtersStale,
@@ -220,6 +221,19 @@ describe("textOriginLabel", () => {
     expect(textOriginLabel("ocr")).toBe("OCR");
     expect(textOriginLabel("native")).toBe("Yerel metin");
     expect(textOriginLabel(null)).toBe("Kaynak bilinmiyor");
+  });
+});
+
+describe("documentStatusLabel (F04-T08)", () => {
+  it("kapalı çekirdek enum'unu Türkçe etikete çevirir", () => {
+    expect(documentStatusLabel("archived")).toBe("Arşivlenmiş");
+    expect(documentStatusLabel("deleted")).toBe("Silinmiş");
+    expect(documentStatusLabel("quarantined")).toBe("Karantinada");
+    expect(documentStatusLabel("active")).toBe("Etkin");
+  });
+
+  it("bilinmeyen değeri gizlemez, olduğu gibi gösterir", () => {
+    expect(documentStatusLabel("legacy_state")).toBe("legacy_state");
   });
 });
 

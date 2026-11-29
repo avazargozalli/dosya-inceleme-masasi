@@ -1258,6 +1258,12 @@ export const tr = {
       none: "Metin yok",
       unknown: "Kaynak bilinmiyor",
     },
+    documentStatus: {
+      active: "Etkin",
+      archived: "Arşivlenmiş",
+      deleted: "Silinmiş",
+      quarantined: "Karantinada",
+    },
     describe: {
       documentTypes: "Belge türü: {types}",
       dateRole: "Tarih rolü: {role}",

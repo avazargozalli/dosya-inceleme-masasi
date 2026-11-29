@@ -52,6 +52,24 @@ export function textOriginLabel(origin: string | null): string {
   }
 }
 
+/**
+ * `documents.status` → okunur etiket (F04-T08). Sonuç rozeti yalnız **etkin
+ * olmayan** durumu gösterir (arşivlenmiş/silinmiş/karantinada); ham çekirdek
+ * enum'u (`archived` …) Türkçe arayüze sızmaz. Bilinmeyen değer gizlenmez,
+ * olduğu gibi gösterilir (çekirdek yeni bir durum eklerse veri kaybolmaz).
+ */
+export const DOCUMENT_STATUS_LABELS: Record<string, string> = {
+  active: t("searchFilters.documentStatus.active"),
+  archived: t("searchFilters.documentStatus.archived"),
+  deleted: t("searchFilters.documentStatus.deleted"),
+  quarantined: t("searchFilters.documentStatus.quarantined"),
+};
+
+/** `documents.status` → okunur etiket; bilinmeyen değer olduğu gibi döner. */
+export function documentStatusLabel(status: string): string {
+  return DOCUMENT_STATUS_LABELS[status] ?? status;
+}
+
 function normalizeTag(tag: string): string {
   // Çekirdekteki `normalize_tag` ile aynı: boşluk sadeleşir, Unicode küçük
   // harfe iner, `İ` küçültmesinin bıraktığı birleşik nokta atılır.
