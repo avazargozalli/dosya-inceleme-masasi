@@ -401,6 +401,20 @@ describe("Çıktılar ekranı", () => {
     expect(screen.getByText(coverageHeadline(FULL))).toBeTruthy();
   });
 
+  it("kaydet diyaloğu şapkalı Türkçe başlıkta okunur ad önerir", async () => {
+    // Ölçülen kusur (ekran yolu): "Kâr Payı Alacağı" başlığında diyaloğa
+    // "K_r Payı Alacağı.json" öneriliyordu — kullanıcı adı düzelterek yazmak
+    // zorunda kalıyordu. Ad **dosya gövdesinden** gelir, sözlükten değil.
+    mocks.caseList.mockResolvedValue([caseRow({ id: "p1", title: "Kâr Payı Alacağı" }), P2]);
+    await renderScreen();
+
+    fireEvent.click(screen.getAllByRole("button", { name: t("common.save") })[0]!);
+
+    await waitFor(() => expect(dialog.save).toHaveBeenCalledTimes(1));
+    const first = dialog.save.mock.calls[0]![0] as { defaultPath: string };
+    expect(first.defaultPath).toBe("Kâr Payı Alacağı.json");
+  });
+
   it("yazma doğrulandı satırı her başarılı çıktıda görünür", async () => {
     await renderScreen();
     fireEvent.click(screen.getAllByRole("button", { name: t("common.save") })[0]!);
