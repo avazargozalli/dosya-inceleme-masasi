@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir** (`C:\Davalar\ihtar.pdf` → son parça eşleşir, klasör yolu eşleşmez) (2026-11-29) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez) (2026-11-30) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -3837,3 +3837,81 @@ edilmedi (son parça kuralı gereği eşleşmesi beklenir — **ölçülmedi**);
 olarak raporlanır; (f) **gerçek Excel/Windows dosyası ve gerçek Tauri içe
 alma penceresiyle uçtan uca denenmedi** — birim testleri gerçek CSV
 metniyle, pencere **insan bekliyor**; (g) görsel QA **insan bekliyor**.
+
+> **Not (2026-11-30):** Dürüst sınır (a) **kapandı** — aşağıdaki *genişletme 5*: yol kimliktir, aynı adlı dosyalar klasörle ayrışır; ad satırı belirsizse uygulanmaz.
+
+## F12-T06 genişletmesi 5 — aynı adlı dosyalar farklı klasörden: yol kimliği (2026-11-30)
+
+Genişletme 4 künye listesindeki `dosya` değerinin **yol** olarak yazılmasını
+kabul ediyordu ama eşleşme yine **son parça** (dosya adı) üzerinden yapılıyordu.
+Ölçülen kusur: avukat iki ayrı klasördeki aynı adlı kararları
+(`2024\ihtar.pdf`, `2023\ihtar.pdf`) aynı turda içe alırsa **iki dosya da
+listenin ilk `ihtar.pdf` satırını** alıyordu — bir dosyaya yanlış mahkeme/esas
+yazılıyordu ve bu sessizdi. Ters yön de yanlıştı: liste farklı klasörler için
+iki kez `ihtar.pdf` yazdığında liste `E_MANIFEST “iki kez”` ile tümden
+reddediliyordu.
+
+Kural (F12-T06 genişletmesi 5):
+
+- **Yol kimliktir.** Satırda klasör bileşeni varsa (`C:\Davalar\2024\ihtar.pdf`,
+  `2024/ihtar.pdf`) eşleşme, seçilen dosyanın **mutlak yolu** aynı bileşenlerle
+  bitiyorsa yapılır. `\` ve `/` eşdeğerdir; bileşenler Türkçe harf duyarsızdır
+  (ayrışmış NFD biçim birleşir) ve uzantısız gövde kuralı son bileşende
+  geçerlidir (`2024/ihtar` ↔ `/x/2024/ihtar.pdf`). Yanlış klasör → eşleşme yok;
+  satır **kullanılmayan satır** olarak adıyla raporlanır (tahmin yok).
+- **Ad satırı kimlik taşımaz.** `ihtar.pdf` gibi tek bileşenli satır seçilen
+  dosyalardan **birden çok** aynı ada uyuyorsa hiçbirine uygulanmaz: satır
+  `manifestAmbiguousRows`ta, dosyalar `manifestAmbiguous=true` ile görünür;
+  künye varsayılandan gelir ve arayüz nedeni yazar (“aynı adlı birden çok dosya
+  var · künye satırı hangisine ait olduğu bilinmiyor”). Tek dosya seçilirse satır
+  eskisi gibi uygulanır.
+- **Çift kayıt kapısı kimliğe göre.** İki satır aynı dosyayı hedefleyebiliyorsa
+  (bileşen listelerinden biri diğerinin soneki: `ihtar.pdf` ↔
+  `C:\Davalar\ihtar.pdf`, `2024\ihtar.pdf` ↔ `Davalar\2024\ihtar.pdf`) liste
+  yine reddedilir. Farklı klasörlerdeki aynı ad (`C:\a\ihtar.pdf` ↔
+  `D:\b\ihtar.pdf`) artık **ayrı** dosyadır → liste geçerlidir.
+- **Tek karşılaştırma:** `Manifest::resolve` satırları seçilen dosyalara tek
+  turda çözer; `row_for` yalnız ad satırları için ince sarmalayıcıdır;
+  `unused_rows`, komut raporu ve `manifest_matched` aynı yolu kullanır. Klasör
+  yolu (sonu ayırıcı) hiçbir dosyayla eşleşmez; `Davalar\` gibi tek bileşenli
+  klasör değeri de `Davalar.pdf` gövdesine dönüşmez.
+
+**Kırmızı-önce (dürüst):** yeni testler `resolve` API'sine bağlı olduğu için eski
+kodla derlenmezdi; kural eklenmeden bırakılan ilk uygulamada yol satırı
+eşleşmeyince **ada düşen** gevşetme kalmıştı → ilk koşu **2/30 KIRMIZI**
+(`manifest_path_row_does_not_match_another_folder`,
+`manifest_row_with_full_path_matches_the_selected_path`). Düzeltmeden sonra
+modül **30/30**. Ek olarak **mutasyon kapısı** (`scratch/dim-t17-gate.py`):
+ilk koşu **8/9** — M5 (klasör kapısı kalkar) **YEŞİL KALDI** çünkü yalnız çok
+bileşenli klasör değeri test ediliyordu ve o değer `matches_path`te ayrıca
+kapılı; test tek bileşenli `Davalar\` değeriyle genişletildi ve kapı **baştan**
+koşuldu: **9/9 KANIT · EŞLEŞMEDİ 0** (log `dim-t17-gate-v2.log`), her satırda
+hedef test adı, geri yazım sha256 `f7a66d3d…` birebir. M1 yol kimliği kapalı,
+M2 dizin bileşenleri atlanır, M3 belirsiz satır ilk dosyaya uygulanır, M4 çift
+kayıt kapısı yalnız son bileşene bakar, M5 klasör kapısı kalkar, M6 dizin
+karşılaştırması Türkçe katlamasız, M7 yol satırı eşleşmezse ada düşer, M8 gövde
+kuralı kalkar, M9 uygulanan satır da “kullanılmamış” sayılır. İlk koşunun 8/9
+hükmü kanıt sayılmadı.
+
+**Kanıt:** çekirdek `precedent_import` **30/30** (26 → 30; genişletme 4'ün iki
+testi sözleşme değişikliğiyle yeniden yazıldı); `clippy -p dim-storage
+--all-targets -- -D warnings` + iki manifest `rustfmt --check` temiz; masaüstü
+test kapısı **yeşil · 54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**; tam lib
+**898 passed · 1 ignored · 949,28 s** (`dim-t17-libtest.log`; ağaçta başka ajanın v69 migration'ı ve testleri var → CI sayısı ayrı ölçülür); arayüz `Precedents.test.tsx` **68** (67 → 68), tam paket **67 dosya /
+1517 test yeşil** (ağaçta başka ajanın 4 testi → CI 1513), `tsc --noEmit` temiz.
+
+**CI (ölçüldü, iş iş):** kod `c46a552` (8 dosya, **+588/−100**) → run **`46321983644` 10/10 YEŞİL** — `dim-storage` **896** iki OS'ta (`1 ignored`): macos-15 **596,41 s** / ubuntu-latest **1.327,78 s** (892 → 896 = bu dilimin 4 testi); `arayüz` 67 dosya / **1514** test (1513 → 1514), paket `index-CmXiKRxt.js` **736,70 kB** / gzip **195,36 kB** (önce 736,08/195,24); `masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**; kalan yedi iş yeşil.
+
+**Dürüst sınırlar:** (a) yol eşleşmesi **bileşen soneki** üzerindendir: manifest
+tam yol taşıyorsa seçilen dosyanın yolu da o bileşenlerle bitmelidir; başka bir
+makinede/işletim sisteminde üretilmiş liste (ör. Windows `C:\…` yolu macOS'ta)
+eşleşmez, satır kullanılmamış olarak görünür — yerel yola çevirmek gerekir
+(bilinçli: yol kimliktir); (b) aynı adlı iki dosya **aynı** yolu paylaşıyorsa
+(aynı dosya iki kez seçilirse) satır belirsiz sayılır; (c) sürücü harfi, UNC ve
+`\\?\` önekleri birebir bileşen olarak karşılaştırılır, özel eşleme yok — UNC
+yolu **ölçülmedi**; (d) hücrede kalan literal tırnak yol sayılmaz (CSV tırnakları
+ayrıştırıcıda çözülür); (e) belirsiz satır içe almayı **engellemez**: dosyalar
+varsayılan künyeyle yazılır, dilim yalnız görünürlük ve yanlış künye yazmayı
+engelleme getirir; (f) **gerçek Excel/Windows dosyası ve gerçek Tauri penceresi
+denenmedi** — birim testleri gerçek yol dizgeleriyle, pencere **insan bekliyor**;
+(g) görsel QA **insan bekliyor**.
