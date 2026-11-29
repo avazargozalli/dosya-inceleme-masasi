@@ -5868,9 +5868,11 @@ pub fn precedent_bulk_import(
                 "Künye listesi 4 MiB sınırını aşıyor.",
             ));
         }
-        let text = std::fs::read_to_string(path)
-            .map_err(|_| ApiError::new("E_MANIFEST", "Künye listesi UTF-8 okunamadı."))?;
-        let parsed = dim_storage::parse_manifest(&text)
+        // Excel'in "CSV" çıktısı her zaman UTF-8 değildir (Türkçe Windows'ta
+        // Windows-1254); kodlama çözümü çekirdekte tek yerde (`parse_manifest_bytes`).
+        let bytes = std::fs::read(path)
+            .map_err(|_| ApiError::new("E_MANIFEST", "Künye listesi okunamadı; yol geçerli mi?"))?;
+        let parsed = dim_storage::parse_manifest_bytes(&bytes)
             .map_err(|err| ApiError::new(err.code(), &err.to_string()))?;
         manifest_hash = Some(parsed.hash.clone());
         manifest_warnings = parsed.warnings.clone();

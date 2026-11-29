@@ -129,8 +129,8 @@ pub use parsing::{
 };
 pub use pre_update::{pre_update_backups, rollback_and_resume, InPlaceRollback, PreUpdateBackup};
 pub use precedent_import::{
-    parse_manifest, Manifest, ManifestRow, PrecedentCopyInput, PrecedentCopyOutcome,
-    MANIFEST_MAX_BYTES,
+    parse_manifest, parse_manifest_bytes, Manifest, ManifestRow, PrecedentCopyInput,
+    PrecedentCopyOutcome, MANIFEST_MAX_BYTES,
 };
 pub use precedent_terms::{
     CorpusCoverage, CorpusExcluded, CorpusExport, CorpusItem, CorpusMode, PrecedentUsageTerms,

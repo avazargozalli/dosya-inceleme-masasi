@@ -11,6 +11,9 @@
 //! - Farklı mahkeme/daire aynı numarayı kullansa bile ayrı emsaldir.
 //! - Künye listesindeki bir dosya adı iki kez geçerse içe alma **durmaz**,
 //!   liste reddedilir: hangi satırın geçerli olduğu tahmin edilmez.
+//! - Künye listesi virgül, noktalı virgül (Türkçe Excel) veya sekme ile
+//!   ayrılmış olabilir; kodlama UTF-8 ya da Windows-1254'tür (Excel'in
+//!   Türkçe Windows'taki "CSV" varsayılanı).
 
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
@@ -57,7 +60,9 @@ impl ManifestRow {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Manifest {
-    /// Liste dosyasının SHA-256'sı; hangi listenin kullanıldığı denetimde izlenir.
+    /// Listenin (çözülmüş metnin) SHA-256'sı; hangi listenin kullanıldığı
+    /// denetimde izlenir. Kodlama çözümü (ör. Windows-1254) hash'i etkilemez:
+    /// aynı metin aynı hash'i verir.
     pub hash: String,
     pub rows: Vec<ManifestRow>,
     /// Yorumlanamayan ama içe almayı durdurmayan satırlar (ör. boş dosya adı).
@@ -82,10 +87,58 @@ fn header_key(raw: &str) -> String {
         .to_lowercase()
 }
 
+/// Ayırıcı seçimi: **başlık kaydında** tırnak dışında görülen aday.
+/// Tek aday varsa o kullanılır; hiç yoksa virgül (tek sütunlu liste).
+/// Birden çok aday görülürse hangisinin kastedildiği **tahmin edilmez** —
+/// yanlış ayırıcı sessiz veri kayması üretirdi, açık hata döner.
+fn detect_delimiter(text: &str) -> Result<char, StorageError> {
+    const CANDIDATES: [char; 3] = [',', ';', '\t'];
+    let mut in_quotes = false;
+    let mut seen: Vec<char> = Vec::new();
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '"' => {
+                if in_quotes && chars.peek() == Some(&'"') {
+                    chars.next();
+                } else {
+                    in_quotes = !in_quotes;
+                }
+            }
+            '\n' if !in_quotes => break,
+            _ if !in_quotes && CANDIDATES.contains(&ch) && !seen.contains(&ch) => {
+                seen.push(ch);
+            }
+            _ => {}
+        }
+    }
+    match seen.as_slice() {
+        [] => Ok(','),
+        [only] => Ok(*only),
+        _ => {
+            let names: Vec<&str> = seen
+                .iter()
+                .map(|c| match c {
+                    ',' => "virgül",
+                    ';' => "noktalı virgül",
+                    '\t' => "sekme",
+                    _ => "bilinmeyen",
+                })
+                .collect();
+            Err(manifest_error(format!(
+                "künye listesinin başlığında birden çok ayırıcı var ({}); \
+                 hangisinin kastedildiği tahmin edilmez",
+                names.join(", ")
+            )))
+        }
+    }
+}
+
 /// RFC 4180'e yakın, bağımlılıksız CSV ayrıştırıcı: tırnaklı alan, kaçırılmış
-/// tırnak (`""`), alan içinde satır sonu, CRLF. Fazlası (ayırıcı seçimi,
-/// yorum satırı) desteklenmez ve sessizce yorumlanmaz.
-fn parse_records(text: &str) -> Result<Vec<Vec<String>>, StorageError> {
+/// tırnak (`""`), alan içinde satır sonu, CRLF. **Ayırıcı** başlıktan seçilir
+/// (`detect_delimiter`): virgül, noktalı virgül (Türkçe Excel) veya sekme.
+/// Yorum satırı desteklenmez ve sessizce yorumlanmaz.
+fn parse_records(text: &str, delimiter: char) -> Result<Vec<Vec<String>>, StorageError> {
     let mut records: Vec<Vec<String>> = Vec::new();
     let mut record: Vec<String> = Vec::new();
     let mut field = String::new();
@@ -113,7 +166,7 @@ fn parse_records(text: &str) -> Result<Vec<Vec<String>>, StorageError> {
                     field.push('"');
                 }
             }
-            ',' if !in_quotes => {
+            c if c == delimiter && !in_quotes => {
                 record.push(std::mem::take(&mut field));
                 quoted_field = false;
             }
@@ -193,10 +246,176 @@ fn non_empty(value: Option<&String>) -> Option<String> {
         .map(str::to_string)
 }
 
+/// Windows-1254 (Türkçe) tek bayt kodlamasının 0x80–0xFF tablosu.
+/// `None` = kodlamada tanımsız bayt (0x81, 0x8D, 0x8E, 0x8F, 0x90, 0x9D, 0x9E).
+const CP1254_HIGH: [Option<char>; 128] = [
+    Some('\u{20AC}'),
+    None,
+    Some('\u{201A}'),
+    Some('\u{0192}'),
+    Some('\u{201E}'),
+    Some('\u{2026}'),
+    Some('\u{2020}'),
+    Some('\u{2021}'),
+    Some('\u{02C6}'),
+    Some('\u{2030}'),
+    Some('\u{0160}'),
+    Some('\u{2039}'),
+    Some('\u{0152}'),
+    None,
+    None,
+    None,
+    None,
+    Some('\u{2018}'),
+    Some('\u{2019}'),
+    Some('\u{201C}'),
+    Some('\u{201D}'),
+    Some('\u{2022}'),
+    Some('\u{2013}'),
+    Some('\u{2014}'),
+    Some('\u{02DC}'),
+    Some('\u{2122}'),
+    Some('\u{0161}'),
+    Some('\u{203A}'),
+    Some('\u{0153}'),
+    None,
+    None,
+    Some('\u{0178}'),
+    Some('\u{00A0}'),
+    Some('\u{00A1}'),
+    Some('\u{00A2}'),
+    Some('\u{00A3}'),
+    Some('\u{00A4}'),
+    Some('\u{00A5}'),
+    Some('\u{00A6}'),
+    Some('\u{00A7}'),
+    Some('\u{00A8}'),
+    Some('\u{00A9}'),
+    Some('\u{00AA}'),
+    Some('\u{00AB}'),
+    Some('\u{00AC}'),
+    Some('\u{00AD}'),
+    Some('\u{00AE}'),
+    Some('\u{00AF}'),
+    Some('\u{00B0}'),
+    Some('\u{00B1}'),
+    Some('\u{00B2}'),
+    Some('\u{00B3}'),
+    Some('\u{00B4}'),
+    Some('\u{00B5}'),
+    Some('\u{00B6}'),
+    Some('\u{00B7}'),
+    Some('\u{00B8}'),
+    Some('\u{00B9}'),
+    Some('\u{00BA}'),
+    Some('\u{00BB}'),
+    Some('\u{00BC}'),
+    Some('\u{00BD}'),
+    Some('\u{00BE}'),
+    Some('\u{00BF}'),
+    Some('\u{00C0}'),
+    Some('\u{00C1}'),
+    Some('\u{00C2}'),
+    Some('\u{00C3}'),
+    Some('\u{00C4}'),
+    Some('\u{00C5}'),
+    Some('\u{00C6}'),
+    Some('\u{00C7}'),
+    Some('\u{00C8}'),
+    Some('\u{00C9}'),
+    Some('\u{00CA}'),
+    Some('\u{00CB}'),
+    Some('\u{00CC}'),
+    Some('\u{00CD}'),
+    Some('\u{00CE}'),
+    Some('\u{00CF}'),
+    Some('\u{011E}'),
+    Some('\u{00D1}'),
+    Some('\u{00D2}'),
+    Some('\u{00D3}'),
+    Some('\u{00D4}'),
+    Some('\u{00D5}'),
+    Some('\u{00D6}'),
+    Some('\u{00D7}'),
+    Some('\u{00D8}'),
+    Some('\u{00D9}'),
+    Some('\u{00DA}'),
+    Some('\u{00DB}'),
+    Some('\u{00DC}'),
+    Some('\u{0130}'),
+    Some('\u{015E}'),
+    Some('\u{00DF}'),
+    Some('\u{00E0}'),
+    Some('\u{00E1}'),
+    Some('\u{00E2}'),
+    Some('\u{00E3}'),
+    Some('\u{00E4}'),
+    Some('\u{00E5}'),
+    Some('\u{00E6}'),
+    Some('\u{00E7}'),
+    Some('\u{00E8}'),
+    Some('\u{00E9}'),
+    Some('\u{00EA}'),
+    Some('\u{00EB}'),
+    Some('\u{00EC}'),
+    Some('\u{00ED}'),
+    Some('\u{00EE}'),
+    Some('\u{00EF}'),
+    Some('\u{011F}'),
+    Some('\u{00F1}'),
+    Some('\u{00F2}'),
+    Some('\u{00F3}'),
+    Some('\u{00F4}'),
+    Some('\u{00F5}'),
+    Some('\u{00F6}'),
+    Some('\u{00F7}'),
+    Some('\u{00F8}'),
+    Some('\u{00F9}'),
+    Some('\u{00FA}'),
+    Some('\u{00FB}'),
+    Some('\u{00FC}'),
+    Some('\u{0131}'),
+    Some('\u{015F}'),
+    Some('\u{00FF}'),
+];
+
+/// Künye listesi baytlarını metne çözer: önce UTF-8; geçerli değilse
+/// **Windows-1254** (Türkçe Windows Excel'in "CSV (Comma delimited)" varsayılanı).
+/// Tanımsız bayt sessizce değiştirilmez — hangi bayt olduğu yazılarak reddedilir.
+fn decode_manifest_text(bytes: &[u8]) -> Result<String, StorageError> {
+    match std::str::from_utf8(bytes) {
+        Ok(text) => Ok(text.to_string()),
+        Err(_) => {
+            let mut out = String::with_capacity(bytes.len());
+            for (index, &byte) in bytes.iter().enumerate() {
+                if byte < 0x80 {
+                    out.push(char::from(byte));
+                } else if let Some(ch) = CP1254_HIGH[usize::from(byte - 0x80)] {
+                    out.push(ch);
+                } else {
+                    return Err(manifest_error(format!(
+                        "künye listesi ne UTF-8 ne Windows-1254: 0x{byte:02X} tanımsız ({}. bayt)",
+                        index + 1
+                    )));
+                }
+            }
+            Ok(out)
+        }
+    }
+}
+
+/// Künye listesini **baytlardan** ayrıştırır: kodlama çözümü + `parse_manifest`.
+/// Excel'in "CSV" çıktısı her zaman UTF-8 değildir; çözüm kuralı burada tek yerde.
+pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<Manifest, StorageError> {
+    let text = decode_manifest_text(bytes)?;
+    parse_manifest(&text)
+}
+
 /// Künye listesini ayrıştırır. `dosya` sütunu zorunludur; bilinmeyen sütun
 /// adı sessizce yok sayılmaz (yanlış başlıkla içe alma fark edilmesin diye).
 pub fn parse_manifest(text: &str) -> Result<Manifest, StorageError> {
-    let records = parse_records(text)?;
+    let delimiter = detect_delimiter(text)?;
+    let records = parse_records(text, delimiter)?;
     let mut iter = records.into_iter();
     let header = iter
         .next()
@@ -603,6 +822,98 @@ mod tests {
                 .expect_err("dosya sütunu")
                 .code(),
             "E_MANIFEST"
+        );
+    }
+
+    /// Ölçülen kusur: Türkçe Excel (liste ayırıcısı `;`) künye listesini
+    /// noktalı virgülle yazar; ayrıştırıcı yalnız virgül bildiği için başlığın
+    /// tamamı tek hücre oluyor ve içe alma `E_MANIFEST` ile düşüyordu.
+    #[test]
+    fn semicolon_manifest_from_turkish_excel_is_parsed() {
+        let csv = "\u{feff}Dosya;Mahkeme;Daire;Esas;Karar;Tarih;Başlık;Etiketler\n\
+                   \"2024-123 karar.pdf\";\"Yargıtay; 1. Hukuk\";1. Hukuk Dairesi;2024/123;2025/456;2025-05-02;\"Kira, temerrüt\";\"kira; temerrüt\"\n";
+        let manifest = parse_manifest(csv).expect("noktalı virgüllü liste");
+        assert_eq!(manifest.rows.len(), 1);
+        let row = manifest.rows.first().expect("satır");
+        assert_eq!(row.file, "2024-123 karar.pdf");
+        // Tırnak içindeki ayırıcı alanı bölmez.
+        assert_eq!(row.court.as_deref(), Some("Yargıtay; 1. Hukuk"));
+        assert_eq!(row.docket_no.as_deref(), Some("2024/123"));
+        // Virgül, noktalı virgül ayırıcılı dosyada düz karakterdir.
+        assert_eq!(row.title.as_deref(), Some("Kira, temerrüt"));
+        assert_eq!(
+            row.user_tags,
+            vec!["kira".to_string(), "temerrüt".to_string()]
+        );
+    }
+
+    #[test]
+    fn tab_separated_manifest_is_parsed() {
+        let tsv = "Dosya\tMahkeme\tEsas\nkarar.pdf\tDanıştay\t2024/9\n";
+        let manifest = parse_manifest(tsv).expect("sekmeli liste");
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Danıştay"));
+        assert_eq!(manifest.rows[0].docket_no.as_deref(), Some("2024/9"));
+    }
+
+    /// İki ayırıcı birden görülürse hangisinin kastedildiği **tahmin edilmez**.
+    #[test]
+    fn mixed_delimiter_header_is_rejected_not_guessed() {
+        let err = parse_manifest("dosya;mahkeme,daire\na.pdf;Yargıtay,1. Hukuk\n")
+            .expect_err("karışık ayırıcı");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("ayırıcı"),
+            "mesaj ayırıcıyı adlandırmalı: {err}"
+        );
+    }
+
+    /// Tek sütunlu liste (yalnız `dosya`) ayırıcısız da geçerlidir.
+    #[test]
+    fn single_column_manifest_keeps_comma_default() {
+        let manifest = parse_manifest("dosya\nkarar.pdf\n").expect("tek sütun");
+        assert_eq!(manifest.rows.len(), 1);
+        assert!(manifest.rows[0].court.is_none());
+    }
+
+    /// Excel (Türkçe Windows) "CSV (Comma delimited)" varsayılanı **Windows-1254**'tür:
+    /// ı = 0xFD, ş = 0xFE, Ö = 0xD6, ç = 0xE7, ü = 0xFC. UTF-8 okuyucu bunu reddediyordu.
+    #[test]
+    fn windows_1254_manifest_from_turkish_excel_is_decoded() {
+        let bytes: &[u8] = &[
+            0x64, 0x6F, 0x73, 0x79, 0x61, 0x3B, 0x6D, 0x61, 0x68, 0x6B, 0x65, 0x6D, 0x65, 0x3B,
+            0x64, 0x61, 0x69, 0x72, 0x65, 0x3B, 0x62, 0x61, 0xFE, 0x6C, 0xFD, 0x6B, 0x0A, 0x6B,
+            0x61, 0x72, 0x61, 0x72, 0x2E, 0x70, 0x64, 0x66, 0x3B, 0x59, 0x61, 0x72, 0x67, 0xFD,
+            0x74, 0x61, 0x79, 0x3B, 0x31, 0x2E, 0x20, 0x48, 0x75, 0x6B, 0x75, 0x6B, 0x20, 0x44,
+            0x61, 0x69, 0x72, 0x65, 0x73, 0x69, 0x3B, 0x4B, 0x69, 0x72, 0x61, 0x20, 0xD6, 0x6C,
+            0xE7, 0xFC, 0x6D, 0xFC, 0x20, 0xDE, 0x61, 0x72, 0x74, 0x6C, 0x61, 0x72, 0xFD, 0x0A,
+        ];
+        let manifest = parse_manifest_bytes(bytes).expect("cp1254 liste");
+        let row = manifest.rows.first().expect("satır");
+        assert_eq!(row.file, "karar.pdf");
+        assert_eq!(row.court.as_deref(), Some("Yargıtay"));
+        assert_eq!(row.chamber.as_deref(), Some("1. Hukuk Dairesi"));
+        assert_eq!(row.title.as_deref(), Some("Kira Ölçümü Şartları"));
+    }
+
+    /// Geçerli UTF-8 yeniden yorumlanmaz (Windows-1254 yalnız yedektir).
+    #[test]
+    fn utf8_manifest_bytes_are_not_redecoded() {
+        let text = "dosya;mahkeme\nkarar.pdf;Yargıtay Şubesi\n";
+        let manifest = parse_manifest_bytes(text.as_bytes()).expect("utf8 liste");
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Yargıtay Şubesi"));
+    }
+
+    /// Tanımsız Windows-1254 baytı sessizce değiştirilmez; hangi bayt olduğu yazılır.
+    #[test]
+    fn undefined_windows_1254_byte_is_rejected_with_position() {
+        let mut bytes = b"dosya;mahkeme\nkarar.pdf;Yarg".to_vec();
+        bytes.push(0x81);
+        bytes.extend_from_slice(b"tay\n");
+        let err = parse_manifest_bytes(&bytes).expect_err("tanımsız bayt");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("0x81"),
+            "mesaj baytı yazmalı: {err}"
         );
     }
 
