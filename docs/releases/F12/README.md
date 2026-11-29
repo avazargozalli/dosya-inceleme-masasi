@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez (2026-11-29) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir) (2026-11-29) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -3618,7 +3618,71 @@ başlık tanınmazsa hata verir, sessiz içe alma olmaz; (d) `Manifest.hash`
 belge metinleri ayrı yoldan gelir; (f) **gerçek Excel/Windows dosyasıyla uçtan
 uca denenmedi** (birim testleri gerçek cp1254 baytlarıyla; gerçek Excel çıktısı
 ve Windows **insan bekliyor**); (g) görsel QA **insan bekliyor**. Ölçülen
-sonraki aday (düzeltilmedi): `ManifestRow::matches` yalnız **ASCII** küçük/büyük
-harf duyarsız — ölçüm probu: `ihtar.pdf` satırı `ihtar.pdf` ile eşleşiyor,
-`İHTAR.pdf` ile **eşleşmiyor** (`scratch/dim-t14an-probe.log`); eşleşmeyen
-satırda `row_for` `None` döner ve varsayılan künye kullanılır (`commands.rs`).
+sonraki aday (`ManifestRow::matches` yalnız ASCII harf duyarsız) **F12-T06
+genişletmesi 2'de kapandı** — aşağıdaki bölüm.
+
+## F12-T06 genişletmesi 2 — künye listesi: dosya adı eşleşmesi Türkçe harf duyarsız (2026-11-29)
+
+**Ölçülen kusur.** Künye listesindeki satır, diskteki dosyayla ada göre
+eşleştirilir (`ManifestRow::matches`); eşleşme `eq_ignore_ascii_case` ile
+**yalnız ASCII** harf duyarsızdı. `İ` (U+0130) ASCII olmadığı için avukatın
+diskinde `İHTAR.pdf` dururken listede `ihtar.pdf` yazan satır **bulunmuyordu**;
+`row_for` `None` dönüyor ve içe alma sessizce **varsayılan künyeyi** (mahkeme,
+esas, tarih) kullanıyordu — yanlış künyeyle kayıt riski. Ters yön de aynıydı.
+Üstüne macOS/HFS ayrışmış (NFD) yazımda `İ` = `I` + U+0307 olduğundan ham
+karakter karşılaştırması birleşik biçimle hiç eşleşmez. Önceki turun ölçüm
+probu (`scratch/dim-t14an-probe.log`) kusuru kaydetmişti; bu turda kırmızı-önce
+**4/4 KIRMIZI** ile yeniden ölçüldü (`scratch/dim-t07-red.log`).
+
+**Kural.**
+
+- Karşılaştırma **tek anahtardan** yapılır (`name_key`): önce ayrışmış Türkçe
+  harf birleştirilir (`compose_turkish_owned`; tablo tek yerde,
+  `dim_evidence::compose_turkish`), sonra **Türkçe küçük harf** uygulanır
+  (`turkish_lower`: `İ`→`i`, `I`→`ı`). İki yardımcı da `parsing`de durur;
+  ikinci bir harf tablosu/kopya yok.
+- Tam ad (`İHTAR.pdf`) ya da **uzantısız gövde** (`İHTAR`) eşleşir; katlama
+  iki tarafa da uygulanır (T06 kuralı korunur).
+- `ı` ile `i` **ayrı harf** kalır: `IHTAR.pdf` `ihtar.pdf` ile bilinçli olarak
+  eşleşmez — yanlış satıra bağlanmak sessiz yanlış künyeden daha kötüdür.
+  ASCII adlar (`KARAR.PDF` ↔ `karar.pdf`) eskisi gibi duyarsızdır.
+- Çift kayıt kapısı aynı anahtarı kullanır: `ihtar.pdf` + `İHTAR.PDF` artık
+  “listede iki kez geçiyor” `E_MANIFEST` hatasıdır (tahmin yok).
+- Aile **kapalı**: Türkçe olmayan ayrışmış harf (`é` = `e` + U+0301)
+  birleştirilmez; eşleşmez — sessiz yanlış eşleşme üretilmez.
+
+**Testler/yerel.** Yeni **4** test (`precedent_import` 19 → **23**): Türkçe
+katlama (İ→i iki yön, uzantısız gövde, `I`/`ı` negatifi, ASCII regresyonu),
+NFD birleştirme (büyük ve küçük ayrışmış `ŞİŞLİ İHTAR`, `é` negatifi), çift
+kayıt reddi, `row_for` uçtan uca. Kırmızı-önce **4/4 KIRMIZI** (2 eski manifest
+testi yeşil kaldı): `scratch/dim-t07-red.log`; düzeltmeden sonra modül **23/23**
+(`scratch/dim-t07-green.log`). Tam paket: **891 passed · 1 ignored · 872,70 s**
+(`scratch/dim-t07-libtest.log`; ağaçta başka ajanın commit'siz 2 testi → CI
+**889**).
+
+**Kapı (`scratch/dim-t07-gate.py`, log `dim-t07-gate.log`):** taban 6 test
+YEŞİL; **7/7 KANIT · EŞLEŞMEDİ 0** — M1 katlama tümden kalkar (ham
+karşılaştırma), M2 yalnız ASCII katlama (eski davranış), M3 `ı` ile `i`
+birleştirilir (yanlış eşleşme), M4 ayrışmış harf birleştirilmez, M5 üst nokta
+(U+0307) birleştirilmez, M6 uzantısız gövde eşleşmesi kalkar, M7 çift kayıt
+ham ad karşılaştırmasına döner; her satırda hedef test adı, geri yazım sha256
+`b4b9c9d6…` / `759cb6ce…` **birebir**.
+
+**CI (ölçüldü):** kod `da6e092` → run **`46284204519` 10/10 YEŞİL** — `dim-storage`
+**889** iki OS'ta (`1 ignored`): macos-15 **646,88 s** / ubuntu-latest **1.765,00 s**; `arayüz` 67
+dosya / **1512** test, paket `index-CbamUktf.js` 735,31 kB / gzip 195,07 kB
+(değişmedi — arayüz kodu değişmedi); kalan sekiz iş yeşil.
+
+**Dürüst sınırlar:** (a) Türkçe kural gereği noktasız `I` küçük harfte `ı`
+olur; yanlış klavyeyle `IHTAR.pdf` yazılmış dosya `ihtar.pdf` satırıyla
+eşleşmez ve varsayılan künyeye düşer (sessiz — ayrı iş: eşleşmeyen dosya
+uyarısı); (b) birleştirme ailesi **kapalı**: yalnız `compose_turkish` tablosu
+(ç, ş, ğ, ö, ü, â, î, û, İ, i/ı + U+0307); `é`/`ñ` gibi ayrışmış harfler NFC
+biçimiyle eşleşmez; (c) tam Unicode NFC normalizasyonu değildir — genel
+normalizasyon için `unicode-normalization` bağımlılığı **eklenmedi**; (d)
+katlama dosya **adı** içindir, `ManifestRow.file` yol değildir (yol verilirse
+eşleşmez — sözleşme); (e) kasa içi emsal kimliği (`find_precedent_by_identity`)
+SQL `lower()` kullanır — ayrı yol, bu dilimde değişmedi; (f) **gerçek
+Excel/Windows dosyası ve gerçek Tauri içe alma penceresiyle uçtan uca
+denenmedi** — birim testleri gerçek baytlarla, pencere **insan bekliyor**;
+(g) görsel QA **insan bekliyor**.
