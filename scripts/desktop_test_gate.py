@@ -46,7 +46,9 @@ SOURCES = (
 #: Ölçülen taban (2026-11-21, macOS + CI): 57 testin 52'si koşar, 5'i gerçek
 #: worker/tesseract ister ve `#[ignore]` taşır. (Önceki taban 51'di; F10-T08i
 #: argv fixture görünümü için bir test eklendi — bilinçli tek satırlık artış.)
-BASELINE_PASSED = 52
+#: 2026-11-29 (F12-T06 genişletmesi 3): `manifest_unmatched_count` ve
+#: `selected_file_name` testleri eklendi — bilinçli 52 → 54 artışı.
+BASELINE_PASSED = 54
 BASELINE_IGNORED = 5
 
 #: `--ignored` koşusunun tabanı: beş test de **gerçekten** koşmalı. Bu koşu
