@@ -5791,6 +5791,11 @@ pub struct BulkImportItemView {
     pub char_count: i64,
     /// Aynı künye farklı metin: iki nüsha karşılaştırılmalı.
     pub needs_review: bool,
+    /// Künye listesi verildiyse: bu dosya için listede satır bulundu mu?
+    /// `None` = liste verilmedi ya da dosya eşleştirme aşamasına gelmeden
+    /// düştü (hata zaten `code`/`message` ile raporlanır). `Some(false)`
+    /// sessiz kalmaz: varsayılan künyenin kullanıldığı arayüzde yazılır.
+    pub manifest_matched: Option<bool>,
     pub code: Option<String>,
     pub message: Option<String>,
 }
@@ -5800,6 +5805,12 @@ pub struct BulkImportItemView {
 pub struct BulkImportReport {
     pub manifest_hash: Option<String>,
     pub manifest_warnings: Vec<String>,
+    /// Künye listesi verildiğinde satırı bulunmayan dosya sayısı
+    /// (`manifest_matched == Some(false)`); varsayılan künye kullanıldı.
+    pub manifest_unmatched: usize,
+    /// Listede olup seçilen dosyaların hiçbiriyle eşleşmeyen satırların
+    /// `dosya` değerleri (Türkçe harf duyarsız, `row_for` ile aynı kural).
+    pub manifest_unused_rows: Vec<String>,
     pub items: Vec<BulkImportItemView>,
     pub created: usize,
     pub duplicates: usize,
@@ -5816,9 +5827,30 @@ fn bulk_error(file_name: &str, code: &str, message: &str) -> BulkImportItemView 
         body_hash: None,
         char_count: 0,
         needs_review: false,
+        manifest_matched: None,
         code: Some(code.to_string()),
         message: Some(message.to_string()),
     }
+}
+
+/// Seçilen dosyanın rapor adı: tam yol değil, **dosya adı** (künye listesi
+/// eşleşmesi de bu adla yapılır).
+fn selected_file_name(raw: &str) -> String {
+    Path::new(raw)
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or("belge")
+        .to_string()
+}
+
+/// Rapordaki öğelerden künye listesiyle eşleşmeyen dosya sayısı. Yalnız
+/// `Some(false)` sayılır: liste verilmediyse (`None`) ya da dosya eşleştirme
+/// aşamasına gelmeden düştüyse sayı şişirilmez.
+fn manifest_unmatched_count(items: &[BulkImportItemView]) -> usize {
+    items
+        .iter()
+        .filter(|item| item.manifest_matched == Some(false))
+        .count()
 }
 
 /// **Toplu içe alma** (F12-T06): seçilen dosyaların metni belge worker'ında
@@ -5879,20 +5911,30 @@ pub fn precedent_bulk_import(
         manifest = Some(parsed);
     }
 
+    // Künye listesi verildiyse, listede olup seçilen dosyaların hiçbiriyle
+    // eşleşmeyen satırlar **adıyla** raporlanır: yazım hatası sessiz kalmaz.
+    let file_names: Vec<String> = input
+        .files
+        .iter()
+        .map(|raw| selected_file_name(raw))
+        .collect();
+    let manifest_unused_rows = match manifest.as_ref() {
+        Some(parsed) => {
+            let refs: Vec<&str> = file_names.iter().map(String::as_str).collect();
+            parsed.unused_rows(&refs)
+        }
+        None => Vec::new(),
+    };
+
     let guard = state.lock();
     let db = guard.db.as_ref().ok_or_else(ApiError::vault_locked)?;
     let mut worker = spawn_worker(WorkerKind::Extract)?;
 
     let mut items = Vec::with_capacity(input.files.len());
-    for raw in &input.files {
+    for (raw, file_name) in input.files.iter().zip(file_names.iter()) {
         let path = Path::new(raw);
-        let file_name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or("belge")
-            .to_string();
         let outcome = import_one_precedent(
-            &file_name,
+            file_name,
             path,
             &input.defaults,
             manifest.as_ref(),
@@ -5903,9 +5945,12 @@ pub fn precedent_bulk_import(
     }
     worker.shutdown();
 
+    let manifest_unmatched = manifest_unmatched_count(&items);
     let mut report = BulkImportReport {
         manifest_hash,
         manifest_warnings,
+        manifest_unmatched,
+        manifest_unused_rows,
         items,
         created: 0,
         duplicates: 0,
@@ -6065,6 +6110,9 @@ fn import_one_precedent(
             body_hash: Some(result.body_hash),
             char_count: result.char_count,
             needs_review: result.needs_review,
+            // Liste verildiyse eşleşme sonucu rapora yazılır: `false` sessiz
+            // kalmaz, arayüzde “varsayılan künye kullanıldı” olarak görünür.
+            manifest_matched: manifest.map(|_| row.is_some()),
             code: None,
             message: None,
         },

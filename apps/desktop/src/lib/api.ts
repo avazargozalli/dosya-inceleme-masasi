@@ -1077,6 +1077,12 @@ export type BulkImportItem = {
   bodyHash: string | null;
   charCount: number;
   needsReview: boolean;
+  /**
+   * Künye listesi verildiyse: bu dosya için listede satır bulundu mu?
+   * `null` = liste verilmedi ya da dosya eşleştirme aşamasına gelmeden düştü.
+   * `false` ise varsayılan künye kullanıldı — arayüz bunu yazar.
+   */
+  manifestMatched: boolean | null;
   code: string | null;
   message: string | null;
 };
@@ -1084,6 +1090,10 @@ export type BulkImportItem = {
 export type BulkImportReport = {
   manifestHash: string | null;
   manifestWarnings: string[];
+  /** Satırı bulunmayan dosya sayısı (`manifestMatched === false`). */
+  manifestUnmatched: number;
+  /** Listede olup seçilen dosyalarla eşleşmeyen satırların dosya değerleri. */
+  manifestUnusedRows: string[];
   items: BulkImportItem[];
   created: number;
   duplicates: number;

@@ -2240,3 +2240,43 @@ fn gc_reports_a_file_that_cannot_be_removed_because_of_permissions() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// **F12-T06 genişletmesi 3:** künye listesiyle eşleşmeyen dosyalar sayılır;
+/// liste verilmeyen (`None`) ya da eşleştirme aşamasına gelmeden düşen
+/// dosyalar sayıya katılmaz — rapor abartılmaz.
+#[test]
+fn manifest_unmatched_count_counts_only_confirmed_misses() {
+    let item = |file_name: &str, manifest_matched: Option<bool>| BulkImportItemView {
+        file_name: file_name.to_string(),
+        outcome: "created".into(),
+        precedent_id: Some("p".into()),
+        version_id: None,
+        body_hash: Some("h".into()),
+        char_count: 1,
+        needs_review: false,
+        manifest_matched,
+        code: None,
+        message: None,
+    };
+    let items = vec![
+        item("eslesen.pdf", Some(true)),
+        item("yeni.pdf", Some(false)),
+        item("hata.pdf", None),
+        item("baska.pdf", Some(false)),
+    ];
+    assert_eq!(manifest_unmatched_count(&items), 2);
+    assert_eq!(manifest_unmatched_count(&[]), 0);
+    // Liste hiç verilmediyse bütün bayraklar `None`: sayı sıfır kalır.
+    let no_manifest = vec![item("a.pdf", None), item("b.pdf", None)];
+    assert_eq!(manifest_unmatched_count(&no_manifest), 0);
+}
+
+/// Rapor adı **dosya adıdır**, yol değil: künye listesi eşleşmesi de bu adla
+/// yapılır; yol ayırıcısı rapora sızmaz.
+#[test]
+fn selected_file_name_strips_paths() {
+    assert_eq!(selected_file_name("/tmp/a/b.pdf"), "b.pdf");
+    assert_eq!(selected_file_name("karar.pdf"), "karar.pdf");
+    // Yol çözülemezse sessiz boş ad yerine sabit ad.
+    assert_eq!(selected_file_name(""), "belge");
+}

@@ -582,6 +582,8 @@ function transferred(overrides: Partial<PrecedentDocumentText> = {}): PrecedentD
 const REPORT: BulkImportReport = {
   manifestHash: "0123456789abcdef",
   manifestWarnings: ["2 satır okundu"],
+  manifestUnmatched: 0,
+  manifestUnusedRows: [],
   items: [
     {
       fileName: "a.pdf",
@@ -591,6 +593,7 @@ const REPORT: BulkImportReport = {
       bodyHash: "h1",
       charCount: 4200,
       needsReview: false,
+      manifestMatched: true,
       code: null,
       message: null,
     },
@@ -602,6 +605,7 @@ const REPORT: BulkImportReport = {
       bodyHash: null,
       charCount: 0,
       needsReview: true,
+      manifestMatched: true,
       code: null,
       message: null,
     },
@@ -613,6 +617,7 @@ const REPORT: BulkImportReport = {
       bodyHash: null,
       charCount: 0,
       needsReview: false,
+      manifestMatched: null,
       code: "E_IMPORT",
       message: "metin yok",
     },
@@ -1099,6 +1104,60 @@ describe("emsal ekranı davranışı", () => {
     expect(screen.getByText(REPORT.manifestWarnings[0]!)).toBeTruthy();
     // Yeni kayıtlar için liste tazelenir.
     await waitFor(() => expect(mocks.precedentList).toHaveBeenCalledTimes(2));
+  });
+
+  it("künye listesinde satırı olmayan dosyayı ve kullanılmayan satırı uyarı olarak yazar", async () => {
+    const unmatched: BulkImportReport = {
+      ...REPORT,
+      manifestUnmatched: 1,
+      manifestUnusedRows: ["listede-fazla.pdf"],
+      items: [
+        { ...REPORT.items[0]!, fileName: "eslesen.pdf", manifestMatched: true },
+        { ...REPORT.items[0]!, fileName: "yeni.pdf", manifestMatched: false },
+      ],
+      created: 2,
+      conflicts: 0,
+      failed: 0,
+    };
+    mocks.precedentBulkImport.mockResolvedValue(unmatched);
+    setup({ openDialogResult: null });
+    await screen.findByText(t("precedents.libraryCount", { count: 1 }));
+
+    mocks.openDialog
+      .mockResolvedValueOnce(["/tmp/eslesen.pdf", "/tmp/yeni.pdf"])
+      .mockResolvedValueOnce("/tmp/kunye.csv");
+
+    fireEvent.click(screen.getByRole("button", { name: t("precedents.bulkPick") }));
+    expect(
+      await screen.findByRole("button", {
+        name: t("precedents.bulkPicked", { count: 2 }),
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("precedents.bulkPickManifest") }));
+    expect(
+      await screen.findByRole("button", {
+        name: t("precedents.bulkManifestChosen", { name: "kunye.csv" }),
+      }),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: t("precedents.bulkRun") }));
+
+    await waitFor(() => expect(mocks.precedentBulkImport).toHaveBeenCalledTimes(1));
+    expect(mocks.precedentBulkImport).toHaveBeenCalledWith(
+      expect.objectContaining({ manifestPath: "/tmp/kunye.csv" }),
+    );
+    // Eşleşmeyen dosya sayısı ve uygulanmayan satır **adıyla** görünür.
+    expect(
+      await screen.findByText(t("precedents.bulkManifestUnmatched", { count: 1 })),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        t("precedents.bulkManifestUnused", { files: "listede-fazla.pdf" }),
+      ),
+    ).toBeTruthy();
+    // Yalnız eşleşmeyen dosyanın yanında “varsayılan künye” yazar.
+    expect(screen.getAllByText(t("precedents.bulkManifestDefault"))).toHaveLength(1);
+    expect(screen.getByText("yeni.pdf")).toBeTruthy();
+    expect(screen.getByText("eslesen.pdf")).toBeTruthy();
   });
 
   it("atıf kontrolü boyutları ayrı yazar; boş atıf gönderilmez, kontrol tam sözleşmeyle kaydedilir", async () => {

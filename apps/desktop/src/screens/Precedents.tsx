@@ -1193,6 +1193,18 @@ export function Precedents() {
             {bulkReport.manifestWarnings.map((warning) => (
               <p key={warning} className="hint" style={{ margin: 0 }}>{warning}</p>
             ))}
+            {bulkReport.manifestUnmatched > 0 ? (
+              <p className="hint" style={{ margin: 0 }}>
+                {t("precedents.bulkManifestUnmatched", { count: bulkReport.manifestUnmatched })}
+              </p>
+            ) : null}
+            {bulkReport.manifestUnusedRows.length > 0 ? (
+              <p className="hint" style={{ margin: 0 }}>
+                {t("precedents.bulkManifestUnused", {
+                  files: bulkReport.manifestUnusedRows.join(", "),
+                })}
+              </p>
+            ) : null}
             <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
               {bulkReport.items.map((item) => (
                 <div
@@ -1201,6 +1213,9 @@ export function Precedents() {
                   style={{ justifyContent: "space-between", padding: "6px 8px", border: "1px solid var(--line)", borderRadius: "var(--radius)" }}
                 >
                   <span className="small">{item.fileName}</span>
+                  {item.manifestMatched === false ? (
+                    <span className="hint">{t("precedents.bulkManifestDefault")}</span>
+                  ) : null}
                   <span className={`badge ${bulkOutcomeTone(item)}`}>{bulkOutcomeLabel(item)}</span>
                 </div>
               ))}

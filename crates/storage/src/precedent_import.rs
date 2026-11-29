@@ -87,6 +87,19 @@ impl Manifest {
     pub fn row_for(&self, file_name: &str) -> Option<&ManifestRow> {
         self.rows.iter().find(|row| row.matches(file_name))
     }
+
+    /// Seçilen dosyaların **hiçbiriyle** eşleşmeyen künye satırlarının `dosya`
+    /// değerleri (F12-T06 genişletmesi 3). Eşleşme kuralı `row_for` ile aynıdır
+    /// (Türkçe harf duyarsız, uzantısız gövde eşleşir); ikinci bir karşılaştırma
+    /// yazılmaz. Boş liste dönerse listedeki her satır en az bir dosyaya uygulandı.
+    #[must_use]
+    pub fn unused_rows(&self, file_names: &[&str]) -> Vec<String> {
+        self.rows
+            .iter()
+            .filter(|row| !file_names.iter().any(|name| row.matches(name)))
+            .map(|row| row.file.clone())
+            .collect()
+    }
 }
 
 fn manifest_error(message: impl Into<String>) -> StorageError {
@@ -1017,6 +1030,33 @@ mod tests {
         assert_eq!(row.court.as_deref(), Some("Yargıtay"));
         assert_eq!(row.docket_no.as_deref(), Some("2024/9"));
         assert!(manifest.row_for("başka.pdf").is_none());
+    }
+
+    /// Kullanılmayan satır raporu (T06 genişletmesi 3): listede olup seçilen
+    /// dosyaların hiçbiriyle eşleşmeyen satırlar **adıyla** döner; eşleşme
+    /// kuralı `row_for` ile aynıdır (Türkçe harf duyarsız, uzantısız gövde).
+    #[test]
+    fn manifest_unused_rows_are_reported_with_the_same_match_rules() {
+        let manifest = parse_manifest(
+            "dosya,mahkeme\nİhtar.pdf,Yargıtay\nkira,Asliye Hukuk\nfazla.pdf,İdare\n",
+        )
+        .expect("liste");
+        // `İhtar.pdf` Türkçe harf farkıyla, `kira` satırı uzantısız gövdeyle eşleşir.
+        let unused = manifest.unused_rows(&["ihtar.pdf", "KİRA.pdf"]);
+        assert_eq!(unused, vec!["fazla.pdf".to_string()]);
+        // Hiç eşleşme yoksa bütün satırlar kullanılmamış sayılır (sıra korunur).
+        let all = manifest.unused_rows(&["başka.pdf"]);
+        assert_eq!(
+            all,
+            vec![
+                "İhtar.pdf".to_string(),
+                "kira".to_string(),
+                "fazla.pdf".to_string()
+            ]
+        );
+        // Tek satırlık liste, tek dosyayla eşleşince rapor boş.
+        let single = parse_manifest("dosya\nkarar.pdf\n").expect("liste");
+        assert!(single.unused_rows(&["KARAR.pdf"]).is_empty());
     }
 
     #[test]
