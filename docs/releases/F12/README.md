@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir) (2026-11-29) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür** (2026-11-29) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -3686,3 +3686,77 @@ SQL `lower()` kullanır — ayrı yol, bu dilimde değişmedi; (f) **gerçek
 Excel/Windows dosyası ve gerçek Tauri içe alma penceresiyle uçtan uca
 denenmedi** — birim testleri gerçek baytlarla, pencere **insan bekliyor**;
 (g) görsel QA **insan bekliyor**.
+
+## F12-T06 genişletmesi 3 — künye listesi: eşleşmeyen dosya ve kullanılmayan satır görünür (2026-11-29)
+
+**Dilim (F12-T06 genişletmesi 3; şema değişmedi; API yanıtına alan ekler; yazma
+davranışı aynı):** genişletme 2 eşleşmeyi Türkçe harf duyarsız yaptı ama
+**eşleşmeyen dosya yine sessizdi**: `row_for` `None` dönünce içe alma
+varsayılan künyeyle yazıyor, raporda bunun görünür bir izi olmuyordu (yanlış
+mahkeme/esas riski kullanıcıya söylenmiyordu). Ters yön de sessizdi: listede
+olup seçilen dosyaların hiçbiriyle eşleşmeyen satır (dosya adı yazım hatası)
+hiçbir yere yazılmıyordu. Artık rapor iki yönü de gösterir:
+
+- `BulkImportItemView.manifestMatched: Option<bool>` — künye listesi
+  verildiyse `Some(true/false)`; `false` = bu dosya için listede satır yok,
+  varsayılan künye kullanıldı. `None` = liste verilmedi ya da dosya
+  eşleştirme aşamasına gelmeden düştü (hata zaten `code`/`message` ile
+  raporlanır) — sayı şişirilmez.
+- `BulkImportReport.manifestUnmatched` — `Some(false)` sayısı; tek üretici
+  `manifest_unmatched_count` (arayüz ikinci kez saymaz).
+- `BulkImportReport.manifestUnusedRows` — listede olup seçilen dosyalarla
+  eşleşmeyen satırların `dosya` değerleri. Eşleşme kuralı `row_for` ile
+  **aynı**: `Manifest::unused_rows` çekirdekte, `ManifestRow::matches`
+  yeniden kullanılır (Türkçe harf duyarsız + uzantısız gövde; ikinci
+  karşılaştırma yazılmadı). Sıra listenin sırasıdır.
+- Arayüz: eşleşmeyen dosyanın yanında “künye listesinde bu dosya için satır
+  yok · varsayılan künye kullanıldı”; rapor üstünde eşleşmeyen dosya sayısı
+  ve uygulanmayan satır **adları** (virgülle). Metinler sözlükte
+  (`precedents.bulkManifestDefault|Unmatched|Unused`), TSX'te gömülü metin
+  yok (yerelleştirme kapısı yeşil).
+
+**Kanıt.** Çekirdek `precedent_import` **24/24** (23 → 24; yeni test Türkçe
+harf farkı, uzantısız gövde ve sıra korunumunu pinler). Masaüstü komut
+testleri **59** (57 → 59; `manifest_unmatched_count` yalnız `Some(false)`
+sayar, `None` sayılmaz; `selected_file_name` yol değil ad üretir); masaüstü
+test kapısı **yeşil · 54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59 test)**.
+Arayüz `Precedents.test.tsx` **67** (66 → 67) ve tam paket **67 dosya / 1516
+test yeşil** (ağaçta başka ajanın 3 testi → CI 1513), `tsc --noEmit` temiz.
+Tam lib paketi **892 passed · 1 ignored · 883,15 s** (`dim-t08-libtest.log`;
+önceki turdaki 891'e +1; koşu sırasında post-commit `disk-guard` `target`ı
+temizledi — ikili yüklü olduğu için koşu etkilenmedi, EXIT=0).
+**Kırmızı-önce (arayüz, ölçüldü):** eski `Precedents.tsx` ile yeni test
+**1/1 KIRMIZI** (`bulkManifestUnmatched` metni bulunamadı); Rust testleri
+yeni API'ye bağlı olduğu için eski kodla **derlenmezdi** — kırmızı-önce
+yerine mutasyon kapısı koşuldu.
+
+**Kapı (`scratch/dim-t08-gate.py`, log `dim-t08-gate.log`):** taban dört
+hedef YEŞİL; **8/8 KANIT · EŞLEŞMEDİ 0 — ilk koşuda**. M1 `unused_rows` boş
+liste döner, M2 eşleşme ham ad karşılaştırmasına döner (Türkçe katlama
+kaybolur), M3 yalnız ilk dosya dikkate alınır, M4 sayı “satır var”ı sayar,
+M5 `None` da sayılır, M6 rapor adı yol olur, M7 dosya yanındaki varsayılan
+künye notu kalkar, M8 eşleşmeyen dosya sayısı satırı kalkar. Geri yazım
+sha256 `5cfc8323…` / `751de757…` / `6211a8be…` **birebir**.
+
+**CI (ölçüldü, iş iş).** İlk kod koşusu **`46297129704` KIRMIZI**: `masaüstü
+kabuk (clippy + test)` işi `E_BASELINE: 54 test koştu, taban 52 — bilinçli
+değişiklikse BASELINE_PASSED güncellenmeli`; kusur üretimde değil, iki yeni
+komut testinin tabanı aşmasındaydı. Taban bilinçli **52 → 54** güncellendi
+(`5b2975e`; kapı gevşetilmedi, yalnız sayım güncellendi; öz test 9/9 yeşil)
+→ yeni koşu **`46299029859` 10/10 YEŞİL**: `dim-storage` **890** iki OS'ta
+(`1 ignored`): macos-15 **753,18 s** / ubuntu-latest **1.350,74 s**;
+`arayüz` 67 dosya / **1513** test, paket `index-BT76KzAK.js` **736,08 kB** /
+gzip **195,24 kB** (önce 735,31/195,07); `masaüstü kabuk` **54 koştu · 0
+düştü · 5 yoksayıldı (kaynak 59)**; kalan yedi iş yeşil.
+
+**Dürüst sınırlar:** (a) eşleştirme yine **dosya adı** üzerindendir; satıra
+yol yazılırsa eşleşmez (T06 sözleşmesi, değişmedi); (b) aynı ada sahip iki
+dosya farklı klasörlerden seçilirse ikisi de aynı satırı kullanır — bu dilim
+bunu engellemez (kimlik ayrımı metin+künye üzerinden ayrıca çalışır);
+(c) `manifestMatched=None` olan dosya (hata ile düştü) sayıya katılmaz,
+hatası `code` ile görünür; (d) rapor **engellemez**: eşleşmeyen dosya yine
+varsayılan künyeyle yazılır — dilim görünürlük ekler, yazma kararını
+değiştirmez; (e) uygulama tek dilli (Türkçe) — yeni metinler tek sözlükte;
+(f) **gerçek Excel/Windows dosyası ve gerçek Tauri içe alma penceresiyle
+uçtan uca denenmedi** (birim + jsdom ölçüldü) — insan bekliyor; (g) görsel QA
+**insan bekliyor**.
