@@ -19,6 +19,7 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+use crate::parsing::{compose_turkish_owned, turkish_lower};
 use crate::{now_iso, Database, NewPrecedent, PrecedentVersionRow, StorageError};
 
 /// Künye listesi üst sınırı. Daha büyük dosya bir avukatın elle hazırladığı
@@ -30,7 +31,9 @@ pub const MANIFEST_MAX_BYTES: usize = 4 * 1024 * 1024;
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ManifestRow {
-    /// Dosya adı (yol değil). Eşleşme büyük/küçük harf duyarsızdır.
+    /// Dosya adı (yol değil). Eşleşme **Türkçe** büyük/küçük harf duyarsızdır
+    /// (`İ`↔`i`, `I`↔`ı`, F12-T07); ayrışmış (NFD) Türkçe harf birleşik
+    /// biçimiyle eşleşir.
     pub file: String,
     pub court: Option<String>,
     pub chamber: Option<String>,
@@ -43,17 +46,27 @@ pub struct ManifestRow {
     pub legal_issue: Option<String>,
 }
 
+/// Dosya adı karşılaştırma anahtarı (F12-T07): önce ayrışmış Türkçe harfleri
+/// birleştirir (`İ` = `I` + U+0307, `Ş` = `S` + U+0327), sonra Türkçe küçük
+/// harfe indirir (`İ`→`i`, `I`→`ı`). Tek kaynak: `parsing`
+/// (`compose_turkish_owned` + `turkish_lower`) — ikinci harf tablosu yok.
+/// Türkçe olmayan ayrışmış harf (`é` = `e` + U+0301) birleştirilmez; eşleşmez
+/// (kapalı aile) — sessiz yanlış eşleşme üretilmez.
+fn name_key(raw: &str) -> String {
+    turkish_lower(&compose_turkish_owned(raw))
+}
+
 impl ManifestRow {
     /// Dosya adı ya da uzantısız gövde eşleşir; ikisi de yoksa `false`.
     fn matches(&self, file_name: &str) -> bool {
-        let listed = self.file.trim();
-        if listed.eq_ignore_ascii_case(file_name) {
+        let listed = name_key(self.file.trim());
+        if listed == name_key(file_name) {
             return true;
         }
         let stem = file_name
             .rsplit_once('.')
             .map_or(file_name, |(base, _)| base);
-        listed.eq_ignore_ascii_case(stem)
+        listed == name_key(stem)
     }
 }
 
@@ -915,6 +928,95 @@ mod tests {
             err.to_string().contains("0x81"),
             "mesaj baytı yazmalı: {err}"
         );
+    }
+
+    /// Ölçülen kusur (F12-T07): dosya adı eşleşmesi yalnız **ASCII** harf
+    /// duyarsızdı. Avukatın diskinde `İHTAR.pdf` dururken künye listesi
+    /// `ihtar.pdf` yazdığında satır bulunmuyor, içe alma sessizce **varsayılan**
+    /// künyeyi kullanıyordu (yanlış mahkeme/esas yazma riski). Türkçe katlama:
+    /// `İ`→`i`, `I`→`ı`; `ı` ile `i` ayrı harf kalır.
+    #[test]
+    fn manifest_row_matching_is_turkish_case_insensitive() {
+        let row = ManifestRow {
+            file: "ihtar.pdf".into(),
+            ..ManifestRow::default()
+        };
+        assert!(row.matches("İHTAR.pdf"), "İ→i katlanmalı");
+        assert!(row.matches("İhtar.PDF"));
+        assert!(row.matches("ihtar.pdf"));
+
+        let upper = ManifestRow {
+            file: "İHTAR.pdf".into(),
+            ..ManifestRow::default()
+        };
+        assert!(upper.matches("ihtar.pdf"), "ters yön de eşleşmeli");
+
+        let stem_only = ManifestRow {
+            file: "İHTAR".into(),
+            ..ManifestRow::default()
+        };
+        assert!(stem_only.matches("ihtar.pdf"), "uzantısız gövde eşleşir");
+
+        // Türkçe kural korunur: noktasız `I` küçük harfte `ı` olur; `ı` ile
+        // `i` ayrı harftir ve eşleşmez (yanlış satıra bağlanmak daha kötüdür).
+        assert!(!row.matches("IHTAR.pdf"));
+        assert!(!row.matches("ıhtar.pdf"));
+
+        // ASCII adlar eskisi gibi duyarsız.
+        let ascii = ManifestRow {
+            file: "karar.pdf".into(),
+            ..ManifestRow::default()
+        };
+        assert!(ascii.matches("KARAR.PDF"));
+    }
+
+    /// macOS/HFS ayrışmış (NFD) yazımda `İ` = `I` + U+0307, `Ş` = `S` + U+0327.
+    /// Ham karakter karşılaştırması bunları birleşik biçimle eşleştirmez;
+    /// eşleşme önce Türkçe tabloyla birleştirir (tek tablo: `dim_evidence`).
+    #[test]
+    fn manifest_row_matching_composes_decomposed_turkish_letters() {
+        let row = ManifestRow {
+            file: "şişli ihtar.pdf".into(),
+            ..ManifestRow::default()
+        };
+        assert!(row.matches("ŞİŞLİ İHTAR.PDF"));
+        let decomposed = "S\u{0327}I\u{0307}S\u{0327}LI\u{0307} I\u{0307}HTAR.PDF";
+        assert!(
+            row.matches(decomposed),
+            "ayrışmış Türkçe harf birleşik biçimle eşleşmeli"
+        );
+        // Ayrışmış küçük harf de aynı anahtara iner.
+        let small = "s\u{0327}i\u{0307}s\u{0327}li\u{0307} i\u{0307}htar.pdf";
+        assert!(row.matches(small));
+        // Türkçe olmayan ayrışmış harf birleştirilmez (kapalı tablo):
+        // `é` = `e` + U+0301 eşleşmez — sessiz yanlış eşleşme yok.
+        let e_acute = ManifestRow {
+            file: "café.pdf".into(),
+            ..ManifestRow::default()
+        };
+        assert!(!e_acute.matches("cafe\u{0301}.pdf"));
+    }
+
+    /// Aynı dosya iki kez: `ihtar.pdf` + `İHTAR.pdf` artık **çift kayıt**tır;
+    /// hangi satırın geçerli olduğu tahmin edilmez (T06 kuralı).
+    #[test]
+    fn manifest_duplicate_detection_is_turkish_case_insensitive() {
+        let err = parse_manifest("dosya,mahkeme\nihtar.pdf,Yargıtay\nİHTAR.PDF,Hukuk\n")
+            .expect_err("çift kayıt");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(err.to_string().contains("iki kez"), "{err}");
+    }
+
+    /// Uçtan uca: ayrıştırılan liste, diskteki farklı Türkçe harf büyüklüğündeki
+    /// dosyayı bulur; başka dosya eşleşmez.
+    #[test]
+    fn manifest_row_for_finds_file_with_different_turkish_case() {
+        let manifest =
+            parse_manifest("dosya,mahkeme,esas\nİhtar.pdf,Yargıtay,2024/9\n").expect("liste");
+        let row = manifest.row_for("ihtar.pdf").expect("satır bulunmalı");
+        assert_eq!(row.court.as_deref(), Some("Yargıtay"));
+        assert_eq!(row.docket_no.as_deref(), Some("2024/9"));
+        assert!(manifest.row_for("başka.pdf").is_none());
     }
 
     #[test]

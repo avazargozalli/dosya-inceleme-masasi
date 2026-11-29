@@ -1463,7 +1463,7 @@ fn docket_expression(docket: &DocketNumber) -> String {
 }
 
 /// Türkçe küçük harf: `İ`→`i`, `I`→`ı`. Tam arama `ı` ile `i`yi ayırır.
-fn turkish_lower(text: &str) -> String {
+pub(crate) fn turkish_lower(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for ch in text.chars() {
         match ch {
@@ -1538,7 +1538,7 @@ impl<I: Iterator<Item = (char, usize)>> Iterator for ComposedChars<I> {
 
 /// `text`i birleşik (NFC) Türkçe harflere çevirir; işaret yoksa **ödünç**
 /// verir (normal aramada ek dizge yok).
-fn compose_turkish_owned(text: &str) -> Cow<'_, str> {
+pub(crate) fn compose_turkish_owned(text: &str) -> Cow<'_, str> {
     if !may_compose(text) {
         return Cow::Borrowed(text);
     }
