@@ -749,7 +749,7 @@ Hukuki kararlar (kullanılabilir/koşullu, AGPL uyumu, sistem ikilileri) `docs/l
 
 ### Python (dağıtılan) — 5 bileşen
 
-- pymupdf 1.24.14 — AGPL-3.0-only · kaynak: normalleştirildi · metin: `553c9f9e6f3dd736`
+- pymupdf 1.28.2 — AGPL-3.0-only · kaynak: normalleştirildi · metin: `caea3a9672e9fee2`
 - pytesseract 0.3.13 — Apache-2.0 · kaynak: normalleştirildi · metin: `eef69ee02423142d`
 - pypdf 5.1.0 — BSD-3-Clause · kaynak: çıkarıldı · metin: `473dbc51732d1fcb`
 - Pillow 10.4.0 — HPND · kaynak: bildirildi · metin: `e7964ffc1b640767`
@@ -901,8 +901,8 @@ Bunlar kilit dosyasından **çözümlenen** ağaçta var ama bu makinede kurulu 
   - pypdf 5.1.0
 - `BSD-3-Clause/MIT` → `BSD-3-Clause OR MIT` · 1 bileşen · cargo eski `/` çift lisans biçimi; parçalar SPDX kimliği → `OR` ile yazıldı
   - brotli-decompressor 6.0.1
-- `GNU AFFERO GPL 3.0` → `AGPL-3.0-only` · 1 bileşen · PyMuPDF üstverisi serbest metin; COPYING'de 'any later version' yok → only
-  - pymupdf 1.24.14
+- `Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License` → `AGPL-3.0-only` · 1 bileşen · PyMuPDF 1.28.2 üstverisi çift lisans serbest metni; ürün AGPL-3.0-only dalında
+  - pymupdf 1.28.2
 - `MIT/Apache-2.0` → `MIT OR Apache-2.0` · 17 bileşen · cargo eski çift lisans biçimi; SPDX'te `/` ayırıcı değil, `OR` yazılır
   - bitflags 1.3.2, bs58 0.5.1, fallible-iterator 0.3.0, fallible-streaming-iterator 0.1.9, foreign-types 0.5.0, foreign-types-macros 0.2.4, foreign-types-shared 0.3.1, ident_case 1.0.1, jni 0.21.1, json-patch 4.2.0, mac-notification-sys 0.6.15, openssl-src 300.6.1+3.6.3, vcpkg 0.2.15, version_check 0.9.5, winapi 0.3.9, winapi-i686-pc-windows-gnu 0.4.0, winapi-x86_64-pc-windows-gnu 0.4.0
 - `Unlicense/MIT` → `Unlicense OR MIT` · 2 bileşen · cargo eski `/` çift lisans biçimi; parçalar SPDX kimliği → `OR` ile yazıldı
@@ -1406,12 +1406,12 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ~~~
 
-#### `AGPL-3.0-only` · `553c9f9e6f3dd736` · 1 bileşen
+#### `AGPL-3.0-only` · `caea3a9672e9fee2` · 1 bileşen
 
-<!-- lisans-metni:553c9f9e6f3dd736 -->
+<!-- lisans-metni:caea3a9672e9fee2 -->
 ~~~text
 --- COPYING ---
-GNU AFFERO GPL 3.0
+Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License
 ~~~
 
 #### `Apache-2.0` · `b810410f476dd12e` · 1 bileşen
@@ -42741,6 +42741,6 @@ Permission is granted to anyone to use this software for any purpose, including 
 ## Üretim notları
 
 - 87 node bileşeni bu makinede kurulu değil (platforma özgü isteğe bağlı paketler) → lisansı ölçülmedi
-- pymupdf==1.24.14: PyMuPDF üstverisi serbest metin; COPYING'de 'any later version' yok → only
+- pymupdf==1.28.2: PyMuPDF 1.28.2 üstverisi çift lisans serbest metni; ürün AGPL-3.0-only dalında
 - pytesseract==0.3.13: pytesseract üstverisi serbest metin
 - pypdf==5.1.0: üstveri lisans bildirmiyor; LICENSE metni 3 madde

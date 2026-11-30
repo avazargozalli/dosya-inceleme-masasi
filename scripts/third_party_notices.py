@@ -92,6 +92,13 @@ LEGACY_EXPRESSIONS = {
         "AGPL-3.0-only",
         "PyMuPDF üstverisi serbest metin; COPYING'de 'any later version' yok → only",
     ),
+    # PyMuPDF 1.28.2 üstverisi çift lisansı tek serbest metin olarak taşıyor;
+    # ürün AGPL-3.0-only dalını seçer (ticari lisans alınmadı). COPYING tek satır,
+    # 'any later version' yok.
+    "Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License": (
+        "AGPL-3.0-only",
+        "PyMuPDF 1.28.2 üstverisi çift lisans serbest metni; ürün AGPL-3.0-only dalında",
+    ),
     "Apache License 2.0": ("Apache-2.0", "pytesseract üstverisi serbest metin"),
     "BSD License": (None, "pypdf sınıflandırıcısı; kimlik LICENSE metninden çıkarılır"),
 }
@@ -1165,8 +1172,14 @@ def self_test() -> int:
     if not denied_license("SSPL-1.0") or not denied_license("GPL-2.0-only") or denied_license("MIT OR Apache-2.0"):
         failures += 1
         print("  KIRMIZI  yasaklı lisans listesi")
+    # PyMuPDF 1.28.2 çift lisansı serbest metin; SPDX kapısı bu eşlemeyi bilmeli
+    # (bilmezse bildirim `Dual Licensed - …` ifadesiyle kırmızıya düşer).
+    dual = "Dual Licensed - GNU AFFERO GPL 3.0 or Artifex Commercial License"
+    if classify(dual) != ("AGPL-3.0-only", "normalleştirildi"):
+        failures += 1
+        print(f"  KIRMIZI  PyMuPDF çift lisans eşlemesi: {classify(dual)}")
     if not failures:
-        print("  self-test: 13 kapı kuralı + 10 SPDX ifadesi + yasak listesi geçti")
+        print("  self-test: 13 kapı kuralı + 10 SPDX ifadesi + yasak listesi + çift lisans eşlemesi geçti")
     return 1 if failures else 0
 
 
