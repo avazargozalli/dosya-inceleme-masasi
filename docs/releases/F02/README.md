@@ -213,7 +213,12 @@ kendini-sınama düşebilir (ölçülen 3 test); düzeltmesi ayrı dilim/insan k
 ## Windows test varsayımları — 7 kırmızıdan 1'e (2026-11-30)
 
 Önceki bölüm 7 Unix varsayımını **ölçmüş, düzeltmemişti**. Aynı gün üç dilim
-kapandı (her biri `ci.yml` 10/10 yeşil ölçüldü):
+kapandı — `3d22f9e` ve `ec4de6f` kendi `ci.yml` koşularında, `e2351d0` ise
+birleşik `911183e` ağacında ölçüldü (`ci.yml` **`46430382092` 10/10 YEŞİL**:
+`dim-storage` **896** iki OS'ta (`1 ignored`; macos-15 **678,40 s** /
+ubuntu-latest **1.323,18 s**), `arayüz` 67 dosya / **1514** test). `e2351d0`in
+kendi koşusu sonraki push tarafından iptal edildi (concurrency) — ayrı "yeşil"
+iddiası yok.
 
 **1) `3d22f9e` — cli-adapters (3 dosya, +152/−8):**
 - `arch.rs` shebang tanıma iki ayırıcıyı bilir: `command_basename`
@@ -256,6 +261,7 @@ testleri o koşuda **hiç koşmadı**; `e2351d0` koşusu bunları da ölçer.
 düşen test işi yine kırmızı yapar), ama kalan ikililerdeki varsayımlar tek koşuda
 görünür olur; ilk düşende durmak 2026-11-30'da dokuz ikiliyi görünmez kılmıştı.
 
-**Durum:** `e2351d0` windows-check koşusu **ölçülmedi** (bu bölüm yazılırken
-sırada); sonucu ölçüldüğünde işlenecek. `windows-check` hâlâ haftalık/elle, push
-kapısı değil; ARM64 (F17) ve MSI (F02-T08/T09) kapsam dışı.
+**Durum:** `ci.yml` `46430382092` (`911183e`) **10/10 yeşil (ölçüldü)**;
+`windows-check` `46430413352` (`911183e`, `--no-fail-fast`) **koşuyor —
+ölçülmedi**; sonucu ölçüldüğünde işlenecek. `windows-check` hâlâ haftalık/elle,
+push kapısı değil; ARM64 (F17) ve MSI (F02-T08/T09) kapsam dışı.
