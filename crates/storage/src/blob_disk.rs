@@ -580,6 +580,9 @@ mod tests {
         assert!(dir.join(format!("{late}.blb")).exists());
     }
 
+    /// Sembolik bağ oluşturmak Windows'ta ayrıcalık ister; bağ kurulmadan
+    /// tarama boş dizinde geçerdi (yanlış güven), bu yüzden POSIX'te ölçülür.
+    #[cfg(unix)]
     #[test]
     fn symlink_outside_the_blob_dir_is_never_followed() {
         let (db, _case, tmp) = setup();

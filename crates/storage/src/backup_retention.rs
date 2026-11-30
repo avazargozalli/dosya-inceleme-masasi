@@ -771,6 +771,9 @@ mod tests {
         assert_eq!(report.scanned, 1, "yalnız gerçek klasör yedek sayılır");
         assert_eq!(report.ignored.len(), if cfg!(unix) { 2 } else { 1 });
         assert_eq!(report.candidate_count, 0, "en yeni korunur");
+        // Sembolik bağ yalnız POSIX'te kurulur (Windows'ta ayrıcalık ister);
+        // bağ yoksa korunacak hedef de yoktur.
+        #[cfg(unix)]
         assert!(root.path().join("DimYedek-20261103-090000").exists());
     }
 }
