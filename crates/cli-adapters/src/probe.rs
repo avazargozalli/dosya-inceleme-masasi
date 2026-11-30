@@ -85,8 +85,14 @@ pub fn run_probe(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{spec, RunStatus};
+    use crate::spec;
+    #[cfg(unix)]
+    use crate::RunStatus;
 
+    /// Unix'e özgü sınama betiği (`#!/bin/sh` + `0755`). Windows'ta bu yol
+    /// derlenmez: `std::os::unix` yoktur. Betiğe bağlı üç test `#[cfg(unix)]`
+    /// ile kapılanır; platform nötr iki test Windows'ta da koşar.
+    #[cfg(unix)]
     fn script(dir: &Path, name: &str, body: &str) -> PathBuf {
         let path = dir.join(name);
         std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).expect("script");
@@ -142,6 +148,7 @@ mod tests {
         }
     }
 
+    #[cfg(unix)]
     #[test]
     fn probe_runs_real_process_in_isolated_dir() {
         let tmp = tempfile::tempdir().expect("tmp");
@@ -182,6 +189,7 @@ mod tests {
         assert!(!report.workdir.exists());
     }
 
+    #[cfg(unix)]
     #[test]
     fn cancelled_probe_reports_cancelled_without_waiting() {
         let tmp = tempfile::tempdir().expect("tmp");
@@ -194,6 +202,7 @@ mod tests {
         assert!(started.elapsed() < Duration::from_secs(3));
     }
 
+    #[cfg(unix)]
     #[test]
     fn interactive_only_adapter_never_runs() {
         let tmp = tempfile::tempdir().expect("tmp");
