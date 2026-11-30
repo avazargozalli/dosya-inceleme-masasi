@@ -1006,6 +1006,9 @@ mod tests {
         assert!(scan.is_empty());
     }
 
+    /// Sembolik bağ oluşturmak Windows'ta ayrıcalık ister; bağ kurulmadan test
+    /// boş konumda geçerdi (yanlış güven), bu yüzden POSIX'te ölçülür.
+    #[cfg(unix)]
     #[test]
     fn symlinked_path_is_not_followed() {
         let root = tmpdir();
@@ -1077,6 +1080,9 @@ mod tests {
         assert!(root.join("baska/yer.txt").exists());
     }
 
+    /// Sembolik bağ oluşturmak Windows'ta ayrıcalık ister; ret dalı Windows'ta
+    /// derlenir ama bu testle ölçülmez (dürüst sınır: F02 README).
+    #[cfg(unix)]
     #[test]
     fn cleanup_refuses_symlink_target() {
         let root = tmpdir();
@@ -1249,6 +1255,10 @@ mod tests {
         assert!(report.removed.is_empty());
     }
 
+    /// `0700` izin kapısı POSIX'e özgüdür; Windows'ta `mode` yok — ürün orada
+    /// izin kapısı uygulamaz (dürüst sınır: F02 README). Bu yüzden POSIX'te
+    /// ölçülür.
+    #[cfg(unix)]
     #[test]
     fn sweep_skips_permissive_dir() {
         let base = tmpdir();

@@ -654,23 +654,45 @@ fn shebang_line(buf: &[u8]) -> Option<String> {
     }
 }
 
+/// Komutta platform yol ayırıcısı var mı? POSIX'te yalnız `/`, Windows'ta
+/// `/` ve `\` sayılır (Windows yolu `C:\…` tek başına dosya adı değildir).
+fn has_path_separator(command: &str) -> bool {
+    command.contains('/') || command.contains(std::path::MAIN_SEPARATOR)
+}
+
+/// Yorumlayıcı komutunun dosya adı: `/usr/bin/env` → `env`,
+/// `C:\Windows\System32\env.exe` → `env`. Tanıma iki ayırıcıyı da bilir;
+/// `.exe` soneki yalnız Windows biçiminde görünür, atılır.
+fn command_basename(command: &str) -> &str {
+    let base = command.rsplit(['/', '\\']).next().unwrap_or(command);
+    base.strip_suffix(".exe").unwrap_or(base)
+}
+
+/// `FOO=1`, `FOO=C:\x` gibi ortam atamaları komut değildir.
+fn is_env_assignment(token: &str) -> bool {
+    let Some((name, _)) = token.split_once('=') else {
+        return false;
+    };
+    !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+}
+
 /// Shebang satırından çalıştırılacak komutu çıkarır: `/usr/bin/env -S node`
 /// → `node`, `/bin/sh -e` → `/bin/sh`. `env` değişken atamaları ve bayraklar
-/// atlanır; ilk gerçek komut alınır.
+/// atlanır; ilk gerçek komut alınır. Windows'ta `env.exe` de tanınır.
 fn interpreter_command(line: &str) -> Option<String> {
     let mut tokens = line.split_whitespace();
     let first = tokens.next()?;
-    let is_env = first.rsplit('/').next().is_some_and(|last| last == "env");
+    let is_env = command_basename(first) == "env";
     if !is_env {
         return Some(first.to_string());
     }
     tokens
-        .find(|token| !token.starts_with('-') && !(token.contains('=') && !token.contains('/')))
+        .find(|token| !token.starts_with('-') && !is_env_assignment(token))
         .map(str::to_string)
 }
 
 fn interpreter_path(command: &str) -> Option<PathBuf> {
-    if command.contains('/') {
+    if has_path_separator(command) {
         let path = PathBuf::from(command);
         if path.is_file() {
             Some(path)
@@ -925,6 +947,44 @@ mod tests {
             Some("/bin/sh")
         );
         assert_eq!(interpreter_command("/usr/bin/env -S"), None);
+    }
+
+    #[test]
+    fn command_basename_knows_both_path_separators() {
+        assert_eq!(command_basename("/usr/bin/env"), "env");
+        assert_eq!(command_basename(r"C:\Windows\System32\env.exe"), "env");
+        assert_eq!(command_basename(r"\\server\share\env"), "env");
+        assert_eq!(command_basename("/opt/node/bin/node"), "node");
+        assert_eq!(command_basename(r"C:\nodejs\node.exe"), "node");
+        assert_eq!(command_basename("node"), "node");
+    }
+
+    /// Windows shebang'i (`#!C:\…\env.exe -S node`) de `env` sayılır; atama
+    /// (`FOO=C:\x`) komut sanılmaz. Bu kural platformdan bağımsız ölçülür.
+    #[test]
+    fn env_detection_accepts_a_windows_env_binary() {
+        assert_eq!(
+            interpreter_command(r"C:\Windows\System32\env.exe -S node --experimental").as_deref(),
+            Some("node")
+        );
+        assert_eq!(
+            interpreter_command(r"C:\Windows\System32\env.exe FOO=1 node").as_deref(),
+            Some("node")
+        );
+        assert_eq!(
+            interpreter_command(r"C:\Windows\System32\env.exe FOO=C:\x node").as_deref(),
+            Some("node")
+        );
+    }
+
+    #[test]
+    fn path_separator_detection_is_platform_aware() {
+        assert!(has_path_separator("/usr/bin/node"));
+        assert!(!has_path_separator("node"));
+        #[cfg(windows)]
+        assert!(has_path_separator(r"C:\nodejs\node.exe"));
+        #[cfg(not(windows))]
+        assert!(!has_path_separator(r"C:\nodejs\node.exe"));
     }
 
     #[test]

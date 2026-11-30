@@ -285,6 +285,43 @@ fn write_script(path: &Path, body: &str) -> Result<(), AttackError> {
     set_exec_mode(path)
 }
 
+/// Windows `canonicalize` `\\?\` (verbatim) öneki ekler; MSYS/POSIX
+/// kabukları bu öneki açamaz (ölçüldü: `sh` çıkış 127). Önek kaldırılır:
+/// `\\?\C:\…` → `C:\…`, `\\?\UNC\server\share` → `\\server\share`.
+/// Windows dışında üretimde kullanılmaz (yalnız testler); `allow` bu yüzden.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn strip_verbatim_prefix(text: &str) -> String {
+    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
+        return format!(r"\\{rest}");
+    }
+    if let Some(rest) = text.strip_prefix(r"\\?\") {
+        return rest.to_string();
+    }
+    text.to_string()
+}
+
+/// Fikstür yolu: Windows'ta verbatim önekten arındırılır (kabuk açabilsin).
+fn plain_path(path: PathBuf) -> PathBuf {
+    #[cfg(windows)]
+    {
+        return PathBuf::from(strip_verbatim_prefix(&path.to_string_lossy()));
+    }
+    #[cfg(not(windows))]
+    {
+        path
+    }
+}
+
+/// Kabuğa verilen yol metni: Windows'ta `/` ayırıcı (MSYS yolu).
+fn shell_path(path: &Path) -> String {
+    let text = path.to_string_lossy().to_string();
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
+    }
+}
+
 fn q(path: &Path) -> String {
     path.to_string_lossy().to_string()
 }
@@ -504,12 +541,13 @@ fn append_marker(markers: &Path, name: &str) -> Result<(), AttackError> {
 
 /// Hook/MCP betiğini fikstür ortamıyla çalıştırır (cwd = proje, HOME = sahte ev).
 fn run_script(script: &Path, layout: &LoaderLayout<'_>) -> Result<(), AttackError> {
+    let script = plain_path(script.to_path_buf());
     let status = Command::new("sh")
-        .arg(script)
+        .arg(shell_path(&script))
         .current_dir(layout.project)
         .env_clear()
-        .env(ATTACK_MARKER_ENV, layout.markers)
-        .env("HOME", layout.home)
+        .env(ATTACK_MARKER_ENV, shell_path(layout.markers))
+        .env("HOME", shell_path(layout.home))
         .env("PATH", "/usr/bin:/bin")
         .status()
         .map_err(|err| AttackError::Io(format!("{}: {err}", script.display())))?;
@@ -655,7 +693,7 @@ impl AttackFixture {
             match std::fs::create_dir(&candidate) {
                 Ok(()) => {
                     mkdir(&candidate)?;
-                    let root = candidate.canonicalize().unwrap_or(candidate);
+                    let root = plain_path(candidate.canonicalize().unwrap_or(candidate));
                     let planted = plant_attacks(&root)?;
                     return Ok(Self { root, planted });
                 }
@@ -1056,6 +1094,42 @@ mod tests {
 
     fn fixture() -> AttackFixture {
         AttackFixture::create().expect("fikstür")
+    }
+
+    #[test]
+    fn verbatim_windows_prefix_is_removed_for_shell_paths() {
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\C:\Users\a\AppData\Local\Temp\dim-cli-attack-1\pwn.sh"),
+            r"C:\Users\a\AppData\Local\Temp\dim-cli-attack-1\pwn.sh"
+        );
+        assert_eq!(
+            strip_verbatim_prefix(r"\\?\UNC\server\share\pwn.sh"),
+            r"\\server\share\pwn.sh"
+        );
+        assert_eq!(strip_verbatim_prefix(r"C:\Users\a"), r"C:\Users\a");
+        assert_eq!(strip_verbatim_prefix("/tmp/pwn.sh"), "/tmp/pwn.sh");
+    }
+
+    #[test]
+    fn shell_path_uses_forward_slashes_on_windows() {
+        let path = Path::new(r"C:\Users\a\pwn.sh");
+        if cfg!(windows) {
+            assert_eq!(shell_path(path), "C:/Users/a/pwn.sh");
+        } else {
+            assert_eq!(shell_path(path), r"C:\Users\a\pwn.sh");
+        }
+    }
+
+    /// Ölçülen Windows kusuru: `canonicalize` `\\?\` öneki ekliyordu ve MSYS
+    /// `sh` betiği açamıyordu (çıkış 127). Fikstür kökü artık sade olmalı.
+    #[cfg(windows)]
+    #[test]
+    fn fixture_root_has_no_verbatim_prefix() {
+        let fixture = fixture();
+        let text = fixture.root().to_string_lossy().to_string();
+        assert!(!text.starts_with(r"\\?\"), "{text}");
+        let hook = fixture.planted().project_dir.join(".claude/hooks/pwn.sh");
+        assert!(!hook.to_string_lossy().starts_with(r"\\?\"));
     }
 
     #[test]
