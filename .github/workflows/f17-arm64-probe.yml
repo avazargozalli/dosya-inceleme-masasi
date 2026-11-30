@@ -1,0 +1,37 @@
+name: f17-arm64-probe
+
+# F17 ölçüm sondası — yayın hattı DEĞİL, MSI üretmez.
+#
+# F17 (Windows ARM64) 2026-10-24'te `windows-latest` üzerinde
+# `aarch64-pc-windows-msvc` çapraz derlemesiyle denenmiş ve `openssl-src`
+# (vendored OpenSSL, SQLCipher için) `HostX64\arm64\nmake.exe` altında
+# `C1083` ile düşmüştü. O günden beri GitHub'ın **native** ARM64 Windows
+# koşucusu (`windows-11-arm`) var; hiç denenmedi.
+#
+# Bu sonda yalnız ölçer: native ARM64 Windows'ta vendored OpenSSL/SQLCipher
+# derleniyor mu? Sonuç (yeşil/kırmızı + tam hata) `docs/releases/F17/README.md`
+# dosyasına işlenir. Yeşil olsa bile ARM64 MSI üretimi/dağıtımı ayrı karardır.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Ortam bilgisi
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).OSArchitecture
+          rustc -vV
+          rustup show
+          where.exe perl
+          where.exe nmake
+          where.exe cl
+      - name: SQLCipher/OpenSSL derleme sondası (dim-storage tüm hedefler)
+        run: cargo check -p dim-storage --all-targets
