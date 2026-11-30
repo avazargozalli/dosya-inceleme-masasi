@@ -156,3 +156,56 @@ pdf 1.24.14 · docx 1.1.2 · udf 1 · image 10.4.0 · ocr eng+osd · maxPages 20
 - Windows paketi **worker'ı taşıyor** (2026-11-06); MSI 41,1 MB ve kurulum tatbikatı CI'da
   (`msi-install-drill.yml`).
 - `.app` imzasız; Gatekeeper uyarısı F16'da çözülecek.
+
+## Windows çalışma alanı testleri — sınama betiği kapısı (2026-11-30)
+
+**Ölçülen kusur (gerçek CI, 5 hafta):** `windows-check` (haftalık + elle;
+`cargo check --workspace --all-targets` + `cargo test --workspace --all-targets`,
+`windows-latest`) eklendiği 2026-10-23'ten beri **hiç yeşil olmadı**. İlk koşudan
+(2026-10-26, run `40292849553`) bu yana aynı hata: `crates/cli-adapters/src/probe.rs`
+sınama yardımcısı `std::os::unix::fs::PermissionsExt` + `Permissions::from_mode`
+kullanıyor, `#[cfg(unix)]` yok → Windows'ta `E0433` + `E0599`,
+`dim-cli-adapters` `lib test` derlenmiyor. Hata cli-adapters'ta durduğu için
+Windows'ta **hiçbir** çalışma alanı testi koşmuyordu (beş ardışık kırmızı koşu:
+26 Eki, 2/9/16/23 Kas).
+
+**Düzeltme (yalnız sınama kodu; ürün davranışı değişmedi):** `script` yardımcısı
+(`#!/bin/sh` + `0755`) ve ona bağlı üç test `#[cfg(unix)]` ile kapılandı
+(`probe_runs_real_process_in_isolated_dir`,
+`cancelled_probe_reports_cancelled_without_waiting`,
+`interactive_only_adapter_never_runs`); `RunStatus` importu da Unix'e bağlı.
+Platform nötr iki test (`probe_request_uses_only_version_args_and_safe_env`,
+`sandbox_is_empty_isolated_and_removed`) Windows'ta da derlenir ve koşar.
+Gerekçe: Windows'ta `std::os::unix` yok; betiğin Windows muadili
+(cmd.exe/PowerShell) sınanan şeyi değiştirirdi — susmak yerine açıkça kapılandı
+(diğer modüller `hardening`, `sandbox`, `exec` aynı deseni kullanıyor).
+
+**Kanıt (kırmızı-önce, yerel gerçek Windows hedefi):** `cargo check
+-p dim-cli-adapters --all-targets --target x86_64-pc-windows-msvc` →
+`E0433`/`E0599` (`scratch/dim-t18-red-win.log`, EXIT=101); düzeltmeden sonra aynı
+komut **EXIT=0** (`scratch/dim-t18-green-win.log`; yalnız `capability.rs`te iki
+mevcut kullanılmayan-import uyarısı — bu dilimde dokunulmadı). Host: `cargo test
+-p dim-cli-adapters --all-targets` **186 lib + 5 entegrasyon geçti** (1+1
+yoksayıldı); `clippy -D warnings` + `cargo fmt --all -- --check` temiz.
+
+**CI (ölçüldü, iş iş):** kod `79a4ebf` → `ci.yml` run **`46380892060` 10/10
+YEŞİL**: `dim-storage` **896** iki OS'ta (`1 ignored`): macos-15 **842,68 s** /
+ubuntu-latest **1.737,78 s**; `arayüz` 67 dosya / **1514** test, paket
+`index-CmXiKRxt.js` **736,70 kB** / gzip **195,36 kB** (değişmedi — arayüz kodu
+değişmedi); `masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı** + gerçek
+worker testleri 5/5. `windows-check` run **`46380952742`**: **Derleme (cargo
+check --workspace --all-targets) artık YEŞİL** — ardından `Testler` **121 geçti
+· 7 düştü**: `arch::tests::script_*` (2 — shebang yorumlayıcı yolu Unix `/`
+bekliyor), `attack::tests::*` (3 — fikstür `sh` ile betik çalıştırıyor; Windows
+`\\?\` yolunu bash açamıyor, çıkış 127), `residue::tests::*` (2 — sembolik
+bağ/izin semantiği POSIX). Yani derleme kapısı açıldı; Windows'ta testlerin
+**anlamlı** hâle gelmesi bu 7 platform varsayımının ayrı dilimde kapatılmasına
+bağlı.
+
+**Dürüst sınırlar:** (a) bu dilim Windows'ta **derlemeyi** açar; testlerin
+tamamını yeşile çevirmez — 7 Unix varsayımı **ölçüldü, düzeltilmedi**; (b)
+`windows-check` hâlâ haftalık/elle, push kapısı değil; (c) `attack` fikstürü ürün
+komutu (`cli_attack_fixture`) tarafından da kullanılıyor → Windows'ta bu
+kendini-sınama düşebilir (ölçülen 3 test); düzeltmesi ayrı dilim/insan kararı;
+(d) ARM64 (F17) ve MSI (F02-T08/T09) bu dilimin kapsamı dışında; (e) tam
+çalışma alanı testi yerelde koşulmadı (CI kapsar).
