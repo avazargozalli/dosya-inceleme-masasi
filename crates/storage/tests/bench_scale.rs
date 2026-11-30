@@ -389,6 +389,27 @@ fn resolve_out_path(value: &str) -> std::path::PathBuf {
         .join(path)
 }
 
+/// Yolu sözlüksel olarak sadeleştirir: `..` bileşeni bir üst bileşeni düşürür.
+///
+/// Dosya sistemine dokunmaz; testte depo kökünü bağımsız kurmak için. Windows'ta
+/// ayırıcı `\` olduğundan dizge araması (`contains("crates/storage/../..")`)
+/// platforma bağlıydı — windows-check 2026-11-30: yol doğruydu, iddia düştü.
+fn lexical_normalize(path: &std::path::Path) -> std::path::PathBuf {
+    let mut out = std::path::PathBuf::new();
+    for component in path.components() {
+        match component {
+            std::path::Component::ParentDir => {
+                if out.parent().is_some() {
+                    out.pop();
+                }
+            }
+            std::path::Component::CurDir => {}
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
 #[test]
 fn bench_out_relative_path_resolves_against_repo_root() {
     let resolved = resolve_out_path("docs/releases/F15/ornek.json");
@@ -398,14 +419,28 @@ fn bench_out_relative_path_resolves_against_repo_root() {
         "yol korunmalı: {}",
         resolved.display()
     );
-    assert!(
-        resolved.to_string_lossy().contains("crates/storage/../.."),
+    // Depo kökü **bağımsız** kurulur (manifest klasörünün iki üstü) ve çözülen
+    // yol bileşen bazında onunla karşılaştırılır — `..` bileşenleri sözlüksel
+    // iner, Windows `\` ayırıcısı da eşit kalır.
+    let manifest_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+    let repo_root = manifest_dir
+        .parent()
+        .and_then(std::path::Path::parent)
+        .expect("manifest klasörünün iki üstü depo köküdür");
+    assert_eq!(
+        lexical_normalize(&resolved),
+        repo_root.join("docs/releases/F15/ornek.json"),
         "depo köküne göre çözülmeli: {}",
         resolved.display()
     );
-    // Mutlak yol olduğu gibi kalır.
-    let absolute = resolve_out_path("/tmp/ornek.json");
-    assert_eq!(absolute, std::path::PathBuf::from("/tmp/ornek.json"));
+    // Mutlak yol olduğu gibi kalır — platformun kendi geçici klasörü.
+    let absolute = std::env::temp_dir().join("ornek.json");
+    assert_eq!(
+        resolve_out_path(&absolute.to_string_lossy()),
+        absolute,
+        "mutlak yol korunmalı: {}",
+        absolute.display()
+    );
 }
 
 fn rounded(value: f64) -> f64 {
