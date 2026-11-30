@@ -30,8 +30,10 @@ jobs:
           (Get-CimInstance Win32_OperatingSystem).OSArchitecture
           rustc -vV
           rustup show
-          where.exe perl
-          where.exe nmake
-          where.exe cl
+          foreach ($tool in 'perl','nmake','cl') {
+            $p = Get-Command $tool -ErrorAction SilentlyContinue
+            if ($p) { "$tool => $($p.Source)" } else { "$tool PATH'te yok" }
+          }
+          exit 0
       - name: SQLCipher/OpenSSL derleme sondası (dim-storage tüm hedefler)
         run: cargo check -p dim-storage --all-targets
