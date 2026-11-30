@@ -209,3 +209,53 @@ komutu (`cli_attack_fixture`) tarafından da kullanılıyor → Windows'ta bu
 kendini-sınama düşebilir (ölçülen 3 test); düzeltmesi ayrı dilim/insan kararı;
 (d) ARM64 (F17) ve MSI (F02-T08/T09) bu dilimin kapsamı dışında; (e) tam
 çalışma alanı testi yerelde koşulmadı (CI kapsar).
+
+## Windows test varsayımları — 7 kırmızıdan 1'e (2026-11-30)
+
+Önceki bölüm 7 Unix varsayımını **ölçmüş, düzeltmemişti**. Aynı gün üç dilim
+kapandı (her biri `ci.yml` 10/10 yeşil ölçüldü):
+
+**1) `3d22f9e` — cli-adapters (3 dosya, +152/−8):**
+- `arch.rs` shebang tanıma iki ayırıcıyı bilir: `command_basename`
+  (`/usr/bin/env` → `env`, `C:\Windows\System32\env.exe` → `env`), `has_path_separator`
+  (POSIX'te yalnız `/`, Windows'ta `/` + `\`), `is_env_assignment` (`FOO=C:\x`
+  komut değildir). Üretim davranışı: Windows biçimli shebang artık tanınır;
+  POSIX'te davranış aynı. 3 yeni platformdan bağımsız test.
+- `attack.rs` fikstür yolu: Windows `canonicalize` `\\?\` (verbatim) öneki ekliyor
+  ve MSYS `sh` bu yolu açamıyordu (ölçülen çıkış 127). `strip_verbatim_prefix` +
+  `plain_path` öneki kaldırır (`\\?\UNC\` → `\\`), `shell_path` kabuğa `/`
+  ayırıcılı yol verir. 2 platformdan bağımsız + 1 Windows'ta koşan test.
+- `residue.rs` iki sembolik bağ testi `#[cfg(unix)]`: Windows'ta bağ kurmak
+  ayrıcalık ister; bağ kurulmadan test boş konumda geçerdi (yanlış güven).
+
+**2) `ec4de6f` — dim-storage lib (2 dosya, +6):** `backup_retention` ve `blob_disk`
+sembolik bağ testleri `#[cfg(unix)]` (aynı gerekçe).
+
+**3) `e2351d0` — bench_scale rapor yolu testi (1 dosya, +40/−5):** iki platform
+varsayımı: (a) `contains("crates/storage/../..")` Windows'ta düşüyordu — yol
+doğruydu (`D:\…\crates\storage\..\..\docs\…`), ayırıcı `\` olduğu için dizge
+aramıyordu; (b) `"/tmp/ornek.json"` Windows'ta **mutlak değildir** (sürücü öneki
+yok) → göreli sayılıp depo köküne eklenirdi. Artık depo kökü **bağımsız** kurulur
+(`manifest_dir.parent().parent()`) ve çözülen yol `lexical_normalize` ile bileşen
+bazında karşılaştırılır; mutlak yol örneği `std::env::temp_dir()`den gelir. Host:
+`cargo test -p dim-storage --test bench_scale` **3 geçti · 1 yoksayıldı**;
+`rustfmt --check` temiz. Windows hedefiyle yerel derleme **denenmedi**: openssl-src
+çapraz derlemesi perl ister (F17'deki aynı upstream engel) → kanıt CI.
+
+**Ölçülen (windows-check `46405778632`, `ec4de6f`):** Derleme **YEŞİL**; Testler
+**1.164 geçti · 1 düştü · 5 yoksayıldı** — düşen tek test yukarıdaki `bench_scale`
+iddiasıydı; `dim-storage` lib **895 geçti**, cli-adapters **131** (7 varsayımın
+tamamı Windows'ta yeşil). Dürüst: `cargo test` fail-fast ilk düşen ikilide durduğu
+için `dim-storage`ın kalan dokuz entegrasyon ikilisi (`crash_recovery`,
+`disk_full`, `intext_real_layout`, `plaintext`, `queue_latency`, `rollback_drill`,
+`scope_guard_cost`, `search_cost_bench`, `search_scan_bench`) ve `dim-vault`
+testleri o koşuda **hiç koşmadı**; `e2351d0` koşusu bunları da ölçer.
+
+**Tanı iyileştirmesi:** `windows-check.yml` Testler adımı artık
+`cargo test --workspace --all-targets --no-fail-fast` koşar — kapı gevşemez (tek
+düşen test işi yine kırmızı yapar), ama kalan ikililerdeki varsayımlar tek koşuda
+görünür olur; ilk düşende durmak 2026-11-30'da dokuz ikiliyi görünmez kılmıştı.
+
+**Durum:** `e2351d0` windows-check koşusu **ölçülmedi** (bu bölüm yazılırken
+sırada); sonucu ölçüldüğünde işlenecek. `windows-check` hâlâ haftalık/elle, push
+kapısı değil; ARM64 (F17) ve MSI (F02-T08/T09) kapsam dışı.
