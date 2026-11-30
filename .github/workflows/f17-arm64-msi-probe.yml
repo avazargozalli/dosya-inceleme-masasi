@@ -1,0 +1,80 @@
+name: f17-arm64-msi-probe
+
+# F17 ikinci ölçüm sondası — yayın hattı DEĞİL.
+#
+# Birinci sonda (f17-arm64-probe.yml, run 46445352981) native `windows-11-arm`
+# üzerinde `cargo check -p dim-storage --all-targets` ile **yeşil** oldu:
+# vendored SQLCipher/OpenSSL native ARM64'te derleniyor (11 dk 18 s). Yani
+# 2026-10-24'teki çapraz derleme engeli (`HostX64\arm64\nmake.exe` C1083)
+# native koşucuda ortadan kalkıyor.
+#
+# Bu sonda bir adım ileri gider: F02/F17 yayın hattının Windows adımlarını
+# (pnpm + node + Python worker + `tauri build --bundles msi`) native ARM64
+# koşucuda birebir dener ve üretilen MSI'yı artefakt olarak yükler.
+# Yeşil olsa bile `desktop-build.yml` matrisini değiştirmek ayrı karardır;
+# bu dosya yalnız ölçer.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  msi:
+    runs-on: windows-11-arm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10.15.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "apps/desktop/src-tauri -> target"
+      - name: Ortam bilgisi
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).OSArchitecture
+          node -v
+          pnpm -v
+          rustc -vV
+          python -V
+          exit 0
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @dim/desktop build
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Belge worker'ını paketle (Windows ARM64)
+        env:
+          PYTHON: python
+        run: bash scripts/build-worker.sh
+      - name: Paket içindeki worker konuşuyor mu
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="apps/desktop/src-tauri/resources/worker/dim-worker.exe"
+          test -s "$bin"
+          count="$(find apps/desktop/src-tauri/resources/worker -type f | wc -l)"
+          echo "worker dosyası: $count"
+          test "$count" -gt 50
+          printf '{"v":1,"id":"1","method":"ping","params":{}}\n' | "$bin" | grep -q '"pong":true'
+      - name: İmzasız ARM64 MSI üret (kod imzası kapsam dışı — ADR-0012)
+        run: pnpm --filter @dim/desktop exec tauri build --bundles msi
+      - name: MSI gerçekten üretildi mi (boyut + sha256)
+        shell: bash
+        run: |
+          set -euo pipefail
+          msi=$(ls apps/desktop/src-tauri/target/release/bundle/msi/*.msi)
+          test -n "$msi"
+          ls -l "$msi"
+          sha256sum "$msi"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: f17-arm64-msi-probe
+          path: apps/desktop/src-tauri/target/release/bundle/msi/*.msi
+          if-no-files-found: error
