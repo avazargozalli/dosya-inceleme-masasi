@@ -261,7 +261,20 @@ testleri o koşuda **hiç koşmadı**; `e2351d0` koşusu bunları da ölçer.
 düşen test işi yine kırmızı yapar), ama kalan ikililerdeki varsayımlar tek koşuda
 görünür olur; ilk düşende durmak 2026-11-30'da dokuz ikiliyi görünmez kılmıştı.
 
-**Durum:** `ci.yml` `46430382092` (`911183e`) **10/10 yeşil (ölçüldü)**;
-`windows-check` `46430413352` (`911183e`, `--no-fail-fast`) **koşuyor —
-ölçülmedi**; sonucu ölçüldüğünde işlenecek. `windows-check` hâlâ haftalık/elle,
-push kapısı değil; ARM64 (F17) ve MSI (F02-T08/T09) kapsam dışı.
+**Ölçülen — ilk tam yeşil (`windows-check` `46430413352`, `911183e`, `--no-fail-fast`):**
+Derleme **YEŞİL**; Testler **1.207 geçti · 0 düştü · 18 yoksayıldı** (39 paket,
+`running 896` lib → **895 geçti · 1 yoksayıldı**, **2.237,04 s** = 37 dk 17 s).
+Bu, `windows-check`in **ilk tam yeşil koşusudur** (2026-10-23'te eklendi; 26 Eki,
+2/9/16/23/30 Kas ardışık kırmızılar). Önceki koşuda hiç koşmayan `dim-storage`
+entegrasyon ikililerinin **dokuzu da** Windows'ta geçti: `crash_recovery`,
+`disk_full`, `intext_real_layout`, `plaintext`, `queue_latency`, `rollback_drill`,
+`scope_guard_cost`, `search_cost_bench`, `search_scan_bench`; `dim-vault`
+(lib + `package` + `password_change`), `dim-ingest` (worker/OCR/temizlik),
+`dim-cli-adapters` (131 lib + 6 örnek) ve kalan altı kasa da yeşil. Panik yok,
+`test result: FAILED` satırı yok. Sınır: bu bir Windows **test** kanıtıdır —
+gerçek Tauri penceresi/MSI kurulumu **insan/ortam bekliyor**.
+
+**Durum:** `ci.yml` `46435532800` (`af37297`) **10/10 yeşil (ölçüldü)**;
+`windows-check` `46430413352` (`911183e`, `--no-fail-fast`) **tam yeşil
+(ölçüldü)**. `windows-check` hâlâ haftalık/elle, push kapısı değil; ARM64 (F17)
+ve MSI (F02-T08/T09) kapsam dışı — MSI doğrulaması insan/ortam bekliyor.
