@@ -23,4 +23,9 @@ jobs:
       - name: Derleme
         run: cargo check --workspace --all-targets
       - name: Testler
-        run: cargo test --workspace --all-targets
+        # `--no-fail-fast`: ilk düşen test ikilisinde durmak kalan ikililerdeki
+        # Windows varsayımlarını görünmez kılıyordu (2026-11-30: bench_scale
+        # düştü, dim-storage'ın dokuz entegrasyon ikilisi hiç koşmadı). Kapı
+        # gevşemez — tek düşen test işi yine kırmızı yapar; yalnız **tüm**
+        # düşenler tek koşuda raporlanır.
+        run: cargo test --workspace --all-targets --no-fail-fast
