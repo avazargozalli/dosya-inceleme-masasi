@@ -75,6 +75,7 @@ impl From<dim_storage::StorageError> for ApiError {
                 | dim_storage::StorageError::DiskFull { .. }
                 | dim_storage::StorageError::VaultIo { .. }
                 | dim_storage::StorageError::RollbackWalBusy
+                | dim_storage::StorageError::RollbackJournalBusy
         );
         Self {
             code: value.code().to_string(),

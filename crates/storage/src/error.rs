@@ -32,6 +32,8 @@ pub enum StorageError {
     WriteVerify { expected: String, actual: String },
     #[error("kasa yanında dolu bir WAL dosyası var: kasa başka bir süreçte açık olabilir. Uygulamayı kapatıp kasayı bir kez açın, sonra geri dönüşü tekrarlayın")]
     RollbackWalBusy,
+    #[error("kasa yanında yarım kalmış bir işlem günlüğü var (kasa düzgün kapanmamış): uygulamayı kapatıp kasayı bir kez açın, sonra geri dönüşü tekrarlayın")]
+    RollbackJournalBusy,
     #[error("kasa dosyası okunamadı: dosya sistemi hatası (disk dolu ya da birim koptu olabilir): {reason}")]
     VaultIo { reason: String },
     #[error("yedek doğrulanamadı, hiçbir şey geri yüklenmedi: {reason}")]
@@ -262,6 +264,7 @@ impl StorageError {
             Self::DiskFull { .. } => "E_DISK_FULL",
             Self::WriteVerify { .. } => "E_WRITE_VERIFY",
             Self::RollbackWalBusy => "E_DB_ROLLBACK_WAL",
+            Self::RollbackJournalBusy => "E_DB_ROLLBACK_JOURNAL",
             Self::VaultIo { .. } => "E_DB_IO",
             Self::BackupInvalid { .. } => "E_BACKUP_INVALID",
             Self::RestoreDestNotEmpty => "E_RESTORE_DEST_NOT_EMPTY",

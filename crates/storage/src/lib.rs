@@ -1178,6 +1178,17 @@ pub fn rollback_vault(
         return Err(StorageError::RollbackWalBusy);
     }
 
+    // Dolu geri alma günlüğü (`-journal`): kasa DELETE (günlük) kipinde açıkken
+    // süreç ölmüş demektir. Günlükteki **önceki sayfa** görüntüleri bir sonraki
+    // açılışta kasaya uygulanır; SQLite günlükte dosya kimliği taşımadığı için
+    // yedek `rename` ile yerine konursa bu sayfalar **yeni** dosyaya uygulanır
+    // ve geri konan kasa bozulur (tatbikatta ölçüldü: sonraki açılış
+    // `database disk image is malformed`; günlük yok edildiği için eski dosya
+    // da kurtarılamaz). Bu yüzden dolu günlük varken geri dönüş **başlamaz**.
+    if journal_has_data(path, &name) {
+        return Err(StorageError::RollbackJournalBusy);
+    }
+
     // Güvenlik kopyası adı saniye çözünürlüklü damgadan gelir; aynı saniyedeki
     // ikinci deneme önceki güvenlik kopyasının üzerine yazmasın diye sıra eklenir.
     let mut safety_copy = path.with_file_name(format!("{name}.rollback-{stamp}.safety"));
@@ -1295,6 +1306,17 @@ pub fn rollback_vault(
             })
         }
     }
+}
+
+/// Kasanın yanındaki `-journal` (geri alma günlüğü) **dolu** mu?
+///
+/// `-journal`, kasa DELETE (günlük) kipinde açıkken süreç öldüğünde geride
+/// kalır; bir sonraki açılışta içindeki önceki-sayfa görüntüleri kasaya geri
+/// uygulanır. Boş günlük sıcak değildir (SQLite onu yok sayar), bu yüzden
+/// yalnız **veri taşıyan** günlük kapıyı kapatır.
+fn journal_has_data(path: &Path, name: &str) -> bool {
+    std::fs::metadata(path.with_file_name(format!("{name}-journal")))
+        .is_ok_and(|meta| meta.len() > 0)
 }
 
 /// Kasanın yanındaki `-wal`/`-shm` dosyalarından **dolu** olan var mı?

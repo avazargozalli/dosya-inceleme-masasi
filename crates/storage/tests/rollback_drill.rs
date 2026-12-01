@@ -209,6 +209,174 @@ fn killing_rollback_before_install_keeps_vault_readable() {
 }
 
 // ---------------------------------------------------------------------------
+// Sıcak işlem günlüğü (-journal): geri dönüş **başlamamalı**
+// ---------------------------------------------------------------------------
+
+/// Tatbikatın çocuk ayağı: kasayı DELETE (geri alma) günlük kipine geçirir,
+/// yarım bir işlem başlatır ve öldürülmeyi bekler. Süreç `SIGKILL` alınca
+/// `vault.db-journal` **sıcak** (dolu) kalır. Doğrudan koşulduğunda
+/// (`DIM_DRILL_JOURNAL_CHILD` yok) hiçbir şey yapmaz.
+#[test]
+fn drill_child_leaves_hot_journal() {
+    if std::env::var("DIM_DRILL_JOURNAL_CHILD").is_err() {
+        return;
+    }
+    let path = PathBuf::from(std::env::var("DIM_DRILL_VAULT").expect("kasa yolu"));
+    let db = Database::open(&path, &key()).expect("kasa açılır");
+    // Kasa normalde WAL kipindedir; geri alma günlüğü kipine geçilir ki yarım
+    // işlem `-journal` bıraksın (gerçek dünyada eski bir kasa/araç böyle açar).
+    db.conn()
+        .execute_batch("PRAGMA wal_checkpoint(TRUNCATE); PRAGMA journal_mode = DELETE;")
+        .expect("günlük kipi");
+    // Küçük sayfa önbelleği: işlem commit etmeden sayfalar kasa dosyasına
+    // taşsın, günlük **gerçek** önceki-sayfa kayıtları taşısın (sıcak günlük).
+    db.conn()
+        .execute_batch("PRAGMA cache_size = 2;")
+        .expect("önbellek");
+    db.conn().execute_batch("BEGIN IMMEDIATE;").expect("işlem");
+    for index in 0..50 {
+        create_case(&db, &format!("Yarım işlem {index:02}"));
+    }
+    println!("HOT_JOURNAL_READY");
+    std::thread::sleep(Duration::from_secs(120));
+}
+
+/// Ölçülen kusur (düzeltmeden önce): kasa yanında **dolu** `-journal` varken
+/// `rollback_vault` hiçbir kapıya takılmıyordu. Yedek `rename` ile yerine
+/// konunca SQLite sıcak günlüğü **yeni** dosyaya uyguluyor ve günlüğü
+/// siliyordu: eski dosyanın sayfaları geri konan kasaya karışıyor, yarım
+/// kalan işlemin kaydı yok ediliyordu.
+///
+/// Doğru davranış: dolu günlük varken geri dönüş **başlamaz**
+/// (`E_DB_ROLLBACK_JOURNAL`), kasa ve günlük bayt bayt korunur. Kasa bir kez
+/// açılıp kapanınca günlük uygulanır; sonra geri dönüş normal çalışır.
+#[test]
+fn rollback_refuses_while_a_hot_journal_is_present() {
+    let dir = tempfile::tempdir().expect("dizin");
+    let (path, backup) = seed_vault(dir.path());
+
+    let exe = std::env::current_exe().expect("test ikilisi");
+    let mut child = Command::new(exe)
+        .args(["--exact", "drill_child_leaves_hot_journal", "--nocapture"])
+        .env("DIM_DRILL_JOURNAL_CHILD", "1")
+        .env("DIM_DRILL_VAULT", &path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .expect("çocuk süreç başlar");
+
+    // Sıcak günlük görünene kadar bekle: SQLite günlük başlığını (sihirli
+    // baytlar) ve en az bir önceki-sayfa kaydını yazmadan öldürmeyiz.
+    const JOURNAL_MAGIC: [u8; 8] = [0xd9, 0xd5, 0x05, 0xf9, 0x20, 0xa1, 0x63, 0xd7];
+    let journal = dir.path().join("vault.db-journal");
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let mut hot = false;
+    while Instant::now() < deadline {
+        if let Ok(meta) = fs::metadata(&journal) {
+            if meta.len() >= 1536 {
+                if let Ok(head) = fs::read(&journal) {
+                    if head.starts_with(&JOURNAL_MAGIC) {
+                        hot = true;
+                        break;
+                    }
+                }
+            }
+        }
+        if let Some(status) = child.try_wait().expect("durum") {
+            panic!("çocuk sıcak günlük bırakmadan bitti: {status:?}");
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    assert!(hot, "çocuk sıcak -journal bırakmadı; kanca etkin mi?");
+
+    child.kill().expect("SIGKILL");
+    let status = child.wait().expect("çocuk toplanır");
+    assert!(!status.success(), "süreç öldürülmüş olmalı: {status:?}");
+
+    let vault_before = fs::read(&path).expect("kasa baytları");
+    let journal_before = fs::read(&journal).expect("günlük baytları");
+    let files_before = {
+        let mut names = entries(dir.path());
+        names.sort();
+        names
+    };
+    assert!(
+        journal_before.starts_with(&JOURNAL_MAGIC),
+        "günlük gerçek SQLite başlığı taşımalı (sıcak)"
+    );
+    eprintln!(
+        "sıcak günlük: {} bayt · kasa: {} bayt",
+        journal_before.len(),
+        vault_before.len()
+    );
+
+    let err = rollback_vault(&path, &backup, &key())
+        .expect_err("dolu işlem günlüğü varken geri dönüş başlamamalı");
+    assert_eq!(err.code(), "E_DB_ROLLBACK_JOURNAL", "ayrı kod: {err}");
+
+    // Hiçbir şey yerinden oynamadı: kasa ve günlük bayt bayt aynı, yeni
+    // güvenlik kopyası/geçici dosya yok.
+    assert_eq!(
+        fs::read(&path).expect("kasa"),
+        vault_before,
+        "kasa baytları değişmemeli"
+    );
+    assert_eq!(
+        fs::read(&journal).expect("günlük"),
+        journal_before,
+        "sıcak günlük korunmalı (kurtarma kaydı yok edilmemeli)"
+    );
+    let files_after = {
+        let mut names = entries(dir.path());
+        names.sort();
+        names
+    };
+    assert_eq!(
+        files_after, files_before,
+        "başarısız geri dönüş iz bırakmamalı"
+    );
+
+    // Kurtarma yolu: kasa bir kez açılıp kapanınca sıcak günlük uygulanır ve
+    // silinir; yarım işlem geri alınır, ardından geri dönüş yedekteki veriye iner.
+    let recovered = Database::open(&path, &key()).expect("günlük uygulanır");
+    assert_eq!(
+        titles(&recovered),
+        vec!["Eski dosya".to_string(), "Yeni dosya".to_string()],
+        "sıcak günlük yarım işlemi geri almalı (commit edilmemiş satır görünmez)"
+    );
+    drop(recovered);
+    assert!(!journal.exists(), "açılış sıcak günlüğü tüketir");
+    let outcome = rollback_vault(&path, &backup, &key()).expect("günlük yokken geri dönüş başlar");
+    assert_eq!(
+        outcome.restored_version,
+        dim_storage::CURRENT_SCHEMA_VERSION
+    );
+    assert_eq!(
+        titles(&Database::open(&path, &key()).expect("geri konan kasa")),
+        vec!["Eski dosya".to_string()],
+        "kurtarma sonrası geri dönüş yedekteki veriyi getirir"
+    );
+}
+
+/// Negatif kontrol: **boş** `-journal` (SQLite onu sıcak saymaz) geri dönüşü
+/// engellemez; kapı yalnız veri taşıyan günlüğe kapanır.
+#[test]
+fn empty_journal_does_not_block_rollback() {
+    let dir = tempfile::tempdir().expect("dizin");
+    let (path, backup) = seed_vault(dir.path());
+    fs::write(dir.path().join("vault.db-journal"), b"").expect("boş günlük");
+    let outcome = rollback_vault(&path, &backup, &key()).expect("boş günlük engellemez");
+    assert_eq!(
+        outcome.restored_version,
+        dim_storage::CURRENT_SCHEMA_VERSION
+    );
+    assert_eq!(
+        titles(&Database::open(&path, &key()).expect("kasa")),
+        vec!["Eski dosya".to_string()]
+    );
+}
+
+// ---------------------------------------------------------------------------
 // Gerçek disk dolması (elle koşulur)
 // ---------------------------------------------------------------------------
 
