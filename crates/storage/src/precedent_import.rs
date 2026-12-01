@@ -313,11 +313,23 @@ fn manifest_error(message: impl Into<String>) -> StorageError {
     StorageError::Manifest(message.into())
 }
 
+/// Başlık eşleştirme anahtarı (F12-T06 genişletmesi 6): BOM/boşluk kırpılır,
+/// Unicode küçük harfe inilir, **ayrışmış (NFD) yazım birleştirilir**.
+/// `İ` küçük harfte iki kod noktası üretir (`i` + `U+0307`); birleştirme
+/// tablosu bunu `i`ye indirir — aksi hâlde `DAİRE`/`TARİH` gibi büyük harfli
+/// Türkçe Excel başlıkları eşleşmez ve içe alma `E_MANIFEST` ile düşerdi.
+/// Aynı tablo macOS panosunun ayrışmış başlığını da (`S` + `U+0327` → `ş`)
+/// birleştirir. `I` ASCII `i` olur (İngilizce `ISSUE` korunur): başlık
+/// **etiket**tir, dosya adı gibi kimlik değil — `name_key`nin Türkçe `I`→`ı`
+/// kuralı buraya uygulanmaz. Türkçe `BAŞLIK` bu yüzden `başlik`e iner;
+/// `column_for` iki yazımı da (`ı`/`i`) tanır.
 fn header_key(raw: &str) -> String {
-    raw.trim()
+    let lowered = raw
+        .trim()
         .trim_start_matches('\u{feff}')
         .trim()
-        .to_lowercase()
+        .to_lowercase();
+    compose_precomposed_owned(&lowered).into_owned()
 }
 
 /// Ayırıcı seçimi: **başlık kaydında** tırnak dışında görülen aday.
@@ -464,7 +476,7 @@ fn column_for(header: &str) -> Option<Column> {
         "esas" | "esas no" | "docket" | "docket no" => Some(Column::Docket),
         "karar" | "karar no" | "decision" | "decision no" => Some(Column::Decision),
         "tarih" | "karar tarihi" | "date" | "decision date" => Some(Column::Date),
-        "başlık" | "baslik" | "title" => Some(Column::Title),
+        "başlık" | "başlik" | "baslik" | "title" => Some(Column::Title),
         "kaynak" | "kaynak url" | "url" | "source url" | "source_url" => Some(Column::SourceUrl),
         "etiket" | "etiketler" | "tags" => Some(Column::Tags),
         "konu" | "hukuki konu" | "issue" | "legal issue" => Some(Column::Issue),
@@ -1061,6 +1073,59 @@ mod tests {
         assert_eq!(
             parse_manifest("mahkeme\na, Yargıtay\n")
                 .expect_err("dosya sütunu")
+                .code(),
+            "E_MANIFEST"
+        );
+    }
+
+    /// Ölçülen kusur (F12-T06 genişletmesi 6): Excel başlıkları **büyük
+    /// harfle** yazılabilir (`DOSYA;MAHKEME;DAİRE;ESAS;KARAR;TARİH`).
+    /// Unicode küçük harf `İ`yi `i` + `U+0307` üretir; başlık eşleşmez ve
+    /// içe alma `E_MANIFEST` “bilinmeyen sütun” ile düşer. Kullanıcı iki kod
+    /// noktasını tek harf görür.
+    #[test]
+    fn manifest_accepts_uppercase_turkish_headers() {
+        let csv = "DOSYA;MAHKEME;DAİRE;ESAS;KARAR;TARİH;BAŞLIK;ETİKETLER\n\
+                   karar.pdf;Yargıtay;1. Hukuk;2024/123;2025/456;2025-05-02;Kira;\"kira; temerrüt\"\n";
+        let manifest = parse_manifest(csv).expect("büyük harfli Türkçe başlık");
+        let row = manifest.rows.first().expect("satır");
+        assert_eq!(row.court.as_deref(), Some("Yargıtay"));
+        assert_eq!(row.chamber.as_deref(), Some("1. Hukuk"));
+        assert_eq!(row.docket_no.as_deref(), Some("2024/123"));
+        assert_eq!(row.decision_no.as_deref(), Some("2025/456"));
+        assert_eq!(row.decision_date.as_deref(), Some("2025-05-02"));
+        assert_eq!(row.title.as_deref(), Some("Kira"));
+        assert_eq!(
+            row.user_tags,
+            vec!["kira".to_string(), "temerrüt".to_string()]
+        );
+    }
+
+    /// macOS panosu başlığı ayrışmış (NFD) yazabilir: `Ş` = `S` + `U+0327`,
+    /// `İ` = `I` + `U+0307`. Aynı tablo hem büyük harfi hem ayrışmış yazımı
+    /// birleştirir; İngilizce başlık (`ISSUE`) Türkçe `I`→`ı` kuralına kurban
+    /// edilmez — başlık **etiket**tir, dosya adı gibi kimlik değil. Yanlış
+    /// klavyeyle `TARIH` yazan kullanıcı da `tarih` sütununu alır; tanınmayan
+    /// başlık (`OKUL`) yine açık hatadır.
+    #[test]
+    fn manifest_accepts_decomposed_and_ascii_uppercase_headers() {
+        let csv = "DOSYA;BAS\u{327}LIK;TARI\u{307}H\nkarar.pdf;Başlık;2025-05-02\n";
+        let manifest = parse_manifest(csv).expect("ayrışmış başlık");
+        assert_eq!(manifest.rows[0].title.as_deref(), Some("Başlık"));
+        assert_eq!(
+            manifest.rows[0].decision_date.as_deref(),
+            Some("2025-05-02")
+        );
+
+        let english = parse_manifest("FILE;ISSUE\nkarar.pdf;kira\n").expect("İngilizce başlık");
+        assert_eq!(english.rows[0].legal_issue.as_deref(), Some("kira"));
+
+        let dotless = parse_manifest("DOSYA;TARIH\nkarar.pdf;2025-05-02\n").expect("TARIH");
+        assert_eq!(dotless.rows[0].decision_date.as_deref(), Some("2025-05-02"));
+
+        assert_eq!(
+            parse_manifest("DOSYA;OKUL\nkarar.pdf;x\n")
+                .expect_err("bilinmeyen sütun")
                 .code(),
             "E_MANIFEST"
         );
