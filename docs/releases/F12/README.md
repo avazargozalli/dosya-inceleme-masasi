@@ -3994,3 +3994,17 @@ seçicisi (`U+FE0F`), `U+2061` ve Türkçe olmayan NFD harf (`é`) sınıfların
 ölçtü: bunlar **hâlâ eşleşmiyor** — aile bilinçli kapalı, ayrı ürün kararı;
 (g) gerçek PDF/HTML korpusu ölçülmedi (dizge düzeyinde ölçüldü); gerçek Tauri
 penceresi + görsel QA **insan bekliyor**.
+
+**CI (ölçüldü, iş iş).** Kod `5852fe1` (4 dosya, **+354/−17**) → `ci.yml` run
+**`46630458163` 10/10 YEŞİL**: `dim-storage` **899** iki OS'ta (`1 ignored`):
+macos-15 **677,88 s** / ubuntu-latest **1.744,96 s** (yerel 901: ağaçtaki başka
+ajanın commit'siz 2 testi); `arayüz` 67 dosya / **1514** test, paket
+`index-CmXiKRxt.js` **736,70 kB** / gzip **195,36 kB** (değişmedi — dilim
+çekirdek); `masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**,
+gerçek worker testleri 5/5; `windows güvenli depo` **30 passed**; kalan beş iş
+yeşil. Yerel tam lib paketi **901 passed · 1 ignored · 0 failed · 869,30 s**
+(`dim-t14ao-libtest-v3.log`, EXIT=0). Mutasyon kapısı
+(`scratch/dim-t14ao-gate.py`, log `dim-t14ao-gate.log`) **5/5 KANIT** — M1–M4
+daraltma, M5 ZWNJ gevşetmesi; her mutantta hedef test(ler) kırmızı, geri yazım
+sha256 `491c0c32…` **birebir**. `clippy -p dim-storage --all-targets -- -D
+warnings` + üç dosyada `rustfmt --check` temiz.
