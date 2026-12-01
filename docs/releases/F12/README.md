@@ -44,6 +44,7 @@
 | F12-T14ag | ✅ | **ayrışmış (NFD) Türkçe harfte konum kaynak aralığı birleşen işareti kapsar** (T14af dürüst sınırı (d) kapandı): `MappedText` yalnız taban indeksini (`map`) taşıyordu, eşleşme ayrışmış harfle **bittiğinde** bitiş `map[last] + 1` birleşen işareti kaçırıyordu — `“kira bedelş”` alıntısı 12 karakterlik kaynakta **11** gösteriliyordu; aynı sınıf belirteç köprüsünde ve `citation_context` diliminde de vardı. Her çıktı karakterinin **kaynak kümesi bitişi** tek vektörde (`ends`) ve tek yardımcıda (`mapped_text`) `compose_turkish` tablosundan üretilir — ikinci eşleme yok, kaynak bir kez toplanır (O(n²) yok: 4M karakterlik kütüphane bütçesi testi 3,40 s). Üç konum üreticisi (`source_span`, `locate_token_sequence`, `mapped_span`) bitişi `ends`den okur; NFC harfte fazladan uzunluk yok, sondaki satır sonu yutulmaz (negatif kontroller). Şema (v68) ve arayüz değişmedi (2026-11-28) |
 | F12-T14ah | ✅ | **konum aralığı birleşen işaret ailesinin tamamını kapsar** (T14ag dürüst sınırları (b) ve (c) kapandı): küme kuralı yalnız `compose_turkish` tablosunun **beş** işaretini biliyordu — Türkçe olmayan aksanla (`s`+`U+0301`) ya da aynı harften sonra gelen ikinci işaretle biten eşleşmede kaynak aralığı **1 eksik** çıkıyordu (`bedels` 6 yerine 7 olmalıydı); ayrıca **alıntı** yolunun birebir katmanı uzunluğu `alıntı.chars().count()` diye hesaplıyordu (kuralın **dördüncü kopyası**: `scan_quote_tier` + `scan_page_break_tier`). Yeni `dim_evidence::is_combining_mark` **kapalı blok ailesi** (Latin/Grek/Kiril diyakritikleri, İbrani/Arap/Süryani/Thaana/NKo/Devanagari **Mn** + dört combining bloğu; **Mc** ve biçim karakterleri dışarıda); `MappedText.ends` her birleşen işarette ilerler, `mapped_span` eşleşme metnin ortasında bitse de `max(sonraki başlangıç, küme sonu)` okur ve yeni `extend_over_cluster` birebir katmanlarla (arama + alıntı, tek sayfa + sayfa sınırı) **tek** kuralı paylaşır. Hükümler değişmedi (yalnız uzunluk); NFC harfte fazladan uzunluk yok, virgül/ZWSP kümeye girmez (negatif kontroller). Şema (v68) ve arayüz değişmedi (2026-11-28) |
 | F12-T14ai | ✅ | **kalan iki konum katmanı kaynak aralığından okur** (T14ah sonrası son kopyalar): `locate_in_text_plain`in **boşluk katlama** katmanı uzunluğu katlanmış metinden (`extend_over_cluster(&haystack.text, …)`), **harf katlama** katmanı iğnenin sadeleştirilmiş karakter sayısından alıyordu — kaynakta `\n`+boşluk iki karakter tek boşluğa katlanınca `kira bedelini` eşleşmesi 14 yerine **13** (son harf vurgudan düşüyordu), `I`→`i` katlaması katlanmış boşlukla birleşince 12 yerine **10**, NFD son harfte birleşen işaret aralık dışında kalıyordu. İki katman da artık `mapped_span` okur (`map` başlangıcı + `ends` küme bitişi); kullanılmayan `mapped_start` silindi — konumlayıcıda kaynak dışı uzunluk kopyası kalmadı. Kipler/hükümler değişmedi (yalnız `matchStart`/`matchLength`). Şema (v68) ve arayüz değişmedi (2026-11-28) |
+| F12-T14ao | ✅ | **görünmez satır kırma işareti (ZWSP) kelimeyi birleştirir; konum kaynak aralığını korur**: `U+00AD` yumuşak tire satır sonunda birleşiyordu ama **sıfır genişlikli boşluk** (`U+200B`) kırılma işareti sayılmıyordu — `bedel<ZWSP>\nini` görsel olarak `bedelini` okunur; metin içi alıntı `not_found`, dosya araması (`İfade`/`Esnek`) **0 sonuç** veriyordu. Tire ile satır sonu **arasına**/satır **başına** giren görünmez de birleştirmeyi engelliyordu. Ayrıca `locate_in_text` görünmezleri ön temizlikte sildiği için **yumuşak tire + satır sonunda bile konum (vurgu) üretilmiyordu** (`match_length=None`, ölçüldü). Tek çekirdek: `is_invisible_break_marker` = `U+00AD`\|`U+200B` (ZWNJ/ZWJ/WJ/BOM **değil**), `continuation_after_line_hyphen` görünmezleri atlar, `may_dehyphenate` sınıfı bilir, `strip_invisible_for_location` kırılma işaretlerini korur. `Tam` noktalama/boşluk duyarlılığını korur (yalnız düz yazım); paragraf, ZWNJ ve gerçek tire birleşmez. Şema (v68) ve arayüz değişmedi (2026-12-01) |
 
 ## F12-T11 — kaynak kullanım koşulu ve korpus dağıtım kapısı
 
@@ -3915,3 +3916,81 @@ varsayılan künyeyle yazılır, dilim yalnız görünürlük ve yanlış künye
 engelleme getirir; (f) **gerçek Excel/Windows dosyası ve gerçek Tauri penceresi
 denenmedi** — birim testleri gerçek yol dizgeleriyle, pencere **insan bekliyor**;
 (g) görsel QA **insan bekliyor**.
+
+## F12-T14ao — görünmez satır kırma işareti: ZWSP kelimeyi birleştirir, konum korunur (2026-12-01)
+
+**Ölçülen kusur (iki yol + konum, aynı sınıf).** PDF/HTML metin katmanı bir
+kelimeyi satır sonunda **görünmez** bir işaretle bölebilir. Yumuşak tire
+(`U+00AD`) T14u'dan beri birleştiriliyordu; **sıfır genişlikli boşluk**
+(`U+200B`) ise kırılma işareti sayılmıyordu:
+
+1. **Metin içi alıntı:** `… bedel<ZWSP>\nini …` sayfasında
+   `“kira bedelini ödemediğini”` alıntısı üç yolda `not_found` oluyordu
+   (kullanıcı görünmez farkı göremez).
+2. **Dosya araması:** `bedelini` sorgusu aynı sayfayı `İfade`/`Esnek`
+   kiplerinde **hiç bulamıyordu** (0 sonuç; `Tam` zaten boşluk duyarlı).
+3. **Konum:** tire ile satır sonu **arasına** (`bedel-<ZWSP>\nini`) ya da
+   satır **başına** (`bedel-\n<ZWSP>ini`) giren görünmez bir karakter
+   birleştirmeyi sessizce engelliyordu. Bağımsız olarak: `locate_in_text`
+   görünmezleri **ön temizlikte** sildiği için **yumuşak tire + satır sonu**
+   birleşmesi doğrulanabiliyor ama **konum (vurgu) hiç üretilmiyordu**
+   (`match_length=None`; T14u'dan beri sessiz sınır — bu dilimde ölçüldü).
+
+**Kural (tek çekirdek, `parsing`).**
+
+- `is_invisible_break_marker` = `U+00AD` ve `U+200B`: ikisi de görünmez satır
+  kırma noktasıdır. **ZWNJ/ZWJ, kelime birleştirici (`U+2060`) ve BOM
+  (`U+FEFF`) kırılma işareti değildir** — yalnız yok sayılır; ZWNJ yazımın
+  parçasıdır (Farsça/Arapça hizalaması) ve satır sonuyla birleştirilmez.
+- `dehyphenated_chars`: ZWSP de tire ailesi gibi satır sonunda birleştirir;
+  satır sonunda değilse akışta kalır (zayıf katmanlar görünmez olarak ayıklar
+  — T14ac/T14ad kuralı aynı).
+- `continuation_after_line_hyphen`: tire ile satır sonu arasındaki ve satır
+  sonundan sonraki **görünmez biçim karakterleri** devam harfini gizlemez;
+  birleşme yine **tek** satır sonu + harf/rakam kapısından geçer (iki satır
+  sonu paragraf/sayfa ayrımıdır; gerçek tire korunur).
+- `may_dehyphenate` (ön kapı) aynı sınıfı bilir. Ön kapı **kaba**dır: ilk
+  satır sonunu görünce açar; hükmü çekirdek verir (paragrafta birleştirme
+  yok — birim testi pinler).
+- `strip_invisible_for_location`: konum temizliği `U+00AD`/`U+200B`
+  işaretlerini **korur**, diğer görünmezleri eskisi gibi atar. Böylece
+  dehyphenate katmanı çalışır ve kaynak aralığı görünmez + satır sonunu
+  **kapsar**; hüküm (`exact`/`normalized`/katman etiketi) değişmez.
+- Kapsam dışı (bilinçli): `Tam` kipi satır kırılmasını birleştirmez
+  (noktalama/boşluk duyarlılığı, F15 #35/#36); en/em tire, ZWNJ ve paragraf
+  ayrımı birleşmez.
+
+**Kırmızı-önce (ölçüldü).** Sonda (düzeltme öncesi): `bedel<ZWSP>\nini`
+alıntısı `not_found`; `hyphen_nl_zwsp` ve `soft_nl_zwsp` `not_found`; arama
+`bedel<ZWSP>\nlini` sayfasında üç kipte **0 sonuç**; yumuşak tire + satır
+sonu aramasında `match_length=None`. Düzeltmeden sonra hedefli testler yeşil.
+Mutasyon kapısı (`scratch/dim-t14ao-gate.py`) her parçayı tek tek geri alır
+(M1 ZWSP kırılma işareti değil, M2 tire çevresindeki görünmez yok sayılmaz,
+M3 ön kapı ZWSP'yi bilmez, M4 konum temizliği işareti siler, M5 **gevşetme**
+ZWNJ de kırılma sayılır) ve her mutantta hedef test(ler)in kırmızı olduğunu
+doğrular.
+
+**Testler/yerel.** Yeni **3** test: `parsing::invisible_line_break_markers_join_words_in_the_single_core`
+(8 pozitif/negatif çekirdek iddiası + ön kapı), 
+`parsing::file_search_joins_words_split_by_an_invisible_line_break`
+(`İfade`/`Esnek`: 4 sayfa bulunur; kaynak aralıkları 11/12; paragraf/ZWNJ/ayrı
+kelime eşleşmez; kopyalanmış sorgu düz belgeleri bulur; `Tam` yalnız düz
+yazım), `intext_quotes::quotes_match_words_split_by_an_invisible_line_break`
+(üç kırılma biçimi `dehyphenated` + kaynak aralığı; paragraf/ZWNJ negatif;
+alıntının kendisi kırılmalıysa düz kaynakta bulunur). Modül filtreleri:
+`precedents` **70**, `intext_quotes` **117**, `parsing` **69 passed · 1 ignored**
+yeşil. `clippy -p dim-storage --all-targets -- -D warnings` ve üç dosyada
+`rustfmt --check` temiz.
+
+**Dürüst sınırlar:** (a) birleştirme **tek** satır sonuyla sınırlıdır ve
+devam harfi/rakam olmalıdır; paragraf ayrımı (iki satır sonu) ve boşlukla
+başlayan devam birleşmez; (b) kırılma işareti ailesi **kapalı**: yalnız
+`U+00AD`/`U+200B`; ZWNJ/ZWJ/WJ/BOM yalnız yok sayılır; (c) ön kapı kabadır —
+paragrafta katmanı açar, hükmü çekirdek verir (yalnız gereksiz tarama);
+(d) `Tam` satır kırılmasını birleştirmez (bilinçli); (e) konum temizliği
+kırılma işaretlerini korur — diğer görünmezlerin konumu değişmedi;
+(f) sonda ayrıca **bidi denetimleri** (`U+200E`/`U+200F`/`U+061C`), varyasyon
+seçicisi (`U+FE0F`), `U+2061` ve Türkçe olmayan NFD harf (`é`) sınıflarını
+ölçtü: bunlar **hâlâ eşleşmiyor** — aile bilinçli kapalı, ayrı ürün kararı;
+(g) gerçek PDF/HTML korpusu ölçülmedi (dizge düzeyinde ölçüldü); gerçek Tauri
+penceresi + görsel QA **insan bekliyor**.

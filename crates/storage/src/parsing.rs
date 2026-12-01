@@ -1570,14 +1570,17 @@ fn strip_invisible(text: &str) -> Cow<'_, str> {
     )
 }
 
-/// Ayıklanmış metin + her karakterin **kaynak** karakter indeksi; konum
-/// katmanı sonucu kaynak aralığına geri eşler (F12-T14ac). Görünmez karakter
-/// eşleşmenin içinde kaldığı için raporlanan uzunluk onu **kapsar**.
-pub(crate) fn strip_invisible_with_map(text: &str) -> (String, Vec<usize>) {
+/// Konum katmanı için görünmez ayıklama (F12-T14ao): **kırılma işaretleri**
+/// (`U+00AD`, `U+200B`) korunur — dehyphenate katmanı satır sonuyla birleşmeyi
+/// bunlar üzerinden kurar ve kaynak aralığını doğru verir. Bu işaretler
+/// temizlikte silinirse `may_dehyphenate` kapanıyor ve konum (vurgu) hiç
+/// üretilmiyordu (ölçüldü: yumuşak tire + satır sonu `match_length=None`).
+/// Diğer görünmez biçim karakterleri T14ac/T14ad kuralıyla atılır.
+pub(crate) fn strip_invisible_for_location(text: &str) -> (String, Vec<usize>) {
     let mut out = String::with_capacity(text.len());
     let mut map = Vec::with_capacity(text.chars().count());
     for (index, ch) in text.chars().enumerate() {
-        if is_invisible_format(ch) {
+        if is_invisible_format(ch) && !is_invisible_break_marker(ch) {
             continue;
         }
         out.push(ch);
@@ -1663,6 +1666,19 @@ fn is_line_hyphen(ch: char) -> bool {
     matches!(ch, '-' | '\u{2010}' | '\u{2011}')
 }
 
+/// Görünmez **satır kırma işareti** mi? Yumuşak tire (`U+00AD`) ve sıfır
+/// genişlikli boşluk (`U+200B`) kelimenin ortasında satır kırılma noktası
+/// bildirir: `bedel<ZWSP>\nlini` görsel olarak `bedellini` okunur. İkisi de
+/// görünmez olduğundan kullanıcı farkı göremez; PDF/HTML metin katmanı ve
+/// panodan kopyalama bu işaretleri sokabilir (F12-T14ao).
+///
+/// Diğer görünmez biçim karakterleri (ZWNJ/ZWJ, kelime birleştirici, BOM)
+/// kırılma işareti **değildir** — yalnız yok sayılır; özellikle ZWNJ yazımın
+/// parçasıdır (Farsça/Arapça hizalaması) ve satır sonuyla birleştirilmez.
+pub(crate) fn is_invisible_break_marker(ch: char) -> bool {
+    matches!(ch, '\u{00AD}' | '\u{200B}')
+}
+
 /// `index`teki tire karakterinden sonra **tek** satır sonu + harf/rakam geliyorsa
 /// birleşmenin biteceği indeksi (ilk harfin indeksi) verir; aksi hâlde `None`.
 ///
@@ -1671,7 +1687,11 @@ fn is_line_hyphen(ch: char) -> bool {
 /// sonra harf/rakam yoksa (ör. imza çizgisi) birleştirme yapılmaz.
 fn continuation_after_line_hyphen(chars: &[char], index: usize) -> Option<usize> {
     let mut probe = index + 1;
-    while probe < chars.len() && matches!(chars[probe], ' ' | '\t') {
+    // F12-T14ao: görünmez biçim karakteri (ZWSP vb.) tire ile satır sonu
+    // arasına girebilir (`bedel-<ZWSP>\nlini`); birleştirmeyi engellemez.
+    while probe < chars.len()
+        && (matches!(chars[probe], ' ' | '\t') || is_invisible_format(chars[probe]))
+    {
         probe += 1;
     }
     if probe >= chars.len() || !matches!(chars[probe], '\n' | '\r') {
@@ -1679,7 +1699,10 @@ fn continuation_after_line_hyphen(chars: &[char], index: usize) -> Option<usize>
     }
     let mut after = probe;
     let mut breaks = 0usize;
-    while after < chars.len() && chars[after].is_whitespace() {
+    // Satır sonundan sonra, ilk harften önce görünmez biçim karakterleri de
+    // olabilir (`bedel-\n<ZWSP>ini`); bunlar devam harfini gizlemez.
+    while after < chars.len() && (chars[after].is_whitespace() || is_invisible_format(chars[after]))
+    {
         if matches!(chars[after], '\n' | '\r') {
             // `\r\n` tek satır sonu sayılır.
             let previous_is_cr = after > probe && chars[after] == '\n' && chars[after - 1] == '\r';
@@ -1730,10 +1753,14 @@ pub(crate) fn dehyphenated_chars(input: &str) -> Vec<(char, usize)> {
     let mut index = 0usize;
     while index < chars.len() {
         let ch = chars[index];
-        if ch == '\u{00AD}' || is_line_hyphen(ch) {
+        if is_invisible_break_marker(ch) || is_line_hyphen(ch) {
             // Yumuşak tire görünmezdir: birleşme yoksa yine de atılır.
             // Satır sonunda kırılma noktasıysa tire ailesiyle birlikte
             // satır sonu da atılır (`bedel‐\nlini` → `bedellini`).
+            // F12-T14ao: sıfır genişlikli boşluk (`U+200B`) da bir kırılma
+            // işaretidir — yumuşak tirenin görünmez eşidir; satır sonunda
+            // kelimeyi aynı kuralla birleştirir. Satır sonunda değilse
+            // akışta kalır (zayıf katmanlar görünmez olarak ayıklar).
             if let Some(after) = continuation_after_line_hyphen(&chars, index) {
                 index = after;
                 continue;
@@ -1750,22 +1777,27 @@ pub(crate) fn dehyphenated_chars(input: &str) -> Vec<(char, usize)> {
 }
 
 /// Metin dehyphenate katmanının **adayı** olabilir mi? Ucuz ön kapı: yumuşak
-/// tire ya da tire ailesinden biri + satır sonu. Yanlış pozitif yalnız gereksiz
-/// bir tarama yapar; hükmü `dehyphenated_chars` verir.
+/// tire, sıfır genişlikli boşluk (`U+200B`) ya da tire ailesinden biri +
+/// satır sonu. Görünmez bir işaret ile satır sonu arasındaki karakterler de
+/// kapıyı kapatmaz (`bedel-<ZWSP>\nlini`). Yanlış pozitif yalnız gereksiz bir
+/// tarama yapar; hükmü `dehyphenated_chars` verir.
 pub(crate) fn may_dehyphenate(text: &str) -> bool {
-    let mut after_hyphen = false;
+    let mut after_marker = false;
     for ch in text.chars() {
         if ch == '\u{00AD}' {
             return true;
         }
-        if after_hyphen && !matches!(ch, ' ' | '\t') {
+        if after_marker {
+            if is_invisible_format(ch) || matches!(ch, ' ' | '\t') {
+                continue;
+            }
             if matches!(ch, '\n' | '\r') {
                 return true;
             }
-            after_hyphen = false;
+            after_marker = false;
         }
-        if is_line_hyphen(ch) {
-            after_hyphen = true;
+        if is_line_hyphen(ch) || ch == '\u{200B}' {
+            after_marker = true;
         }
     }
     false
@@ -6044,6 +6076,148 @@ mod tests {
             "bedellini",
             "Auto tırnaklı → İfade"
         );
+    }
+
+    /// F12-T14ao — görünmez satır kırma işareti: sıfır genişlikli boşluk
+    /// (`U+200B`) yumuşak tire (`U+00AD`) gibi **kırılma noktasıdır**; satır
+    /// sonunda kelimeyi birleştirir. Tire ile satır sonu arasındaki ve satır
+    /// başındaki görünmezler de birleştirmeyi engellemez. Paragraf ayrımı
+    /// (iki satır sonu), ZWNJ (yazımın parçası) ve gerçek tire korunur.
+    #[test]
+    fn invisible_line_break_markers_join_words_in_the_single_core() {
+        let joined = |text: &str| -> String {
+            dehyphenated_chars(text)
+                .into_iter()
+                .map(|(ch, _)| ch)
+                .collect()
+        };
+        assert_eq!(
+            joined("bedel\u{200B}\nlini"),
+            "bedellini",
+            "ZWSP satır sonunda yumuşak tire gibi birleşir"
+        );
+        assert_eq!(
+            joined("bedel-\u{200B}\nlini"),
+            "bedellini",
+            "tire ile satır sonu arasındaki görünmez birleştirmeyi engellemez"
+        );
+        assert_eq!(
+            joined("bedel-\n\u{200B}lini"),
+            "bedellini",
+            "satır başındaki görünmez devam harfini gizlemez"
+        );
+        assert_eq!(
+            joined("bedel\u{00AD}\n\u{200B}lini"),
+            "bedellini",
+            "yumuşak tire + satır başı ZWSP birlikte"
+        );
+        // Negatif kontroller.
+        assert!(
+            joined("bedel\u{200B}\n\nini").contains('\n'),
+            "iki satır sonu paragraf ayrımıdır, birleştirilmez"
+        );
+        assert!(
+            joined("bedel\u{200C}\nini").contains('\n'),
+            "ZWNJ kırılma işareti değildir (yazımın parçası)"
+        );
+        assert_eq!(joined("kredi-kartı"), "kredi-kartı", "gerçek tire korunur");
+        // Ön kapı aynı sınıfı bilir: yalnız satır sonuyla birleşen ZWSP açar.
+        assert!(may_dehyphenate("bedel\u{200B}\nlini"));
+        assert!(may_dehyphenate("bedel-\n\u{200B}lini"));
+        // Ön kapı **kaba**dır: ilk satır sonunu görünce açar, hükmü çekirdek
+        // verir (paragrafta birleştirme yok — birim testi yukarıda).
+        assert!(may_dehyphenate("bedel\u{200B}\n\nini"));
+        assert!(!may_dehyphenate("bedel\u{200C}\nini"), "ZWNJ");
+        assert!(!may_dehyphenate("bedel\u{200B}lini"), "satır sonu yok");
+    }
+
+    /// F12-T14ao — dosya araması: ZWSP (ya da tire + görünmez) ile satır
+    /// sonunda bölünmüş kelime, düz yazılmış sorguyla `İfade`/`Esnek`
+    /// kiplerinde bulunur; konum **kaynak aralığıdır** (görünmez + satır sonu
+    /// dahil). Paragraf ayrımı, ZWNJ ve ayrı iki kelime eşleşmez; `Tam`
+    /// noktalama/boşluk duyarlılığını korur (yalnız düz yazımı bulur).
+    #[test]
+    fn file_search_joins_words_split_by_an_invisible_line_break() {
+        let (db, case_id, version_id) = setup();
+        let zwsp_break = "Sözleşmede bedel\u{200B}\nlini ödemeyen taraf temerrüde düştü.";
+        let hyphen_zwsp = "Sözleşmede bedel-\u{200B}\nlini ödemeyen taraf temerrüde düştü.";
+        let hyphen_nl_zwsp = "Sözleşmede bedel-\n\u{200B}lini ödeyen taraf yoktur.";
+        let plain = "Sözleşmede bedellini ödemeyen taraf temerrüde düştü.";
+        let paragraph = "Sözleşmede bedel\u{200B}\n\nini ayrı paragraftır.";
+        let zwnj_break = "Sözleşmede bedel\u{200C}\nini ayrı yazımdır.";
+        let two_words = "Sözleşmede bedel lini ayrı yazılmıştır.";
+        store_texts(
+            &db,
+            &case_id,
+            &version_id,
+            &[
+                zwsp_break,
+                hyphen_zwsp,
+                hyphen_nl_zwsp,
+                plain,
+                paragraph,
+                zwnj_break,
+                two_words,
+            ],
+        );
+
+        for mode in [SearchMode::Phrase, SearchMode::Flexible] {
+            let page = search_with(&db, &case_id, "bedellini", mode);
+            let mut hits: Vec<&str> = page.hits.iter().map(|hit| hit.raw_text.as_str()).collect();
+            hits.sort();
+            let mut expected = vec![zwsp_break, hyphen_zwsp, hyphen_nl_zwsp, plain];
+            expected.sort();
+            assert_eq!(
+                hits,
+                expected,
+                "{}: görünmez kırılma birleşmeli; paragraf/ZWNJ/ayrı kelime birleşmemeli",
+                mode.tag()
+            );
+            assert_eq!(page.total, Some(4), "{}: sayı", mode.tag());
+            // Konum kaynak aralığıdır: "bedel" 5 + ZWSP + "\n" + "lini" 4 = 11.
+            let zwsp_hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == zwsp_break)
+                .expect("zwsp sayfası");
+            assert_eq!(
+                zwsp_hit.match_length,
+                Some(11),
+                "{}: ZWSP + satır sonu kaynak aralığına dahil",
+                mode.tag()
+            );
+            // Tire + ZWSP + satır sonu: 5 + 1 + 1 + 1 + 4 = 12.
+            let hyphen_hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == hyphen_zwsp)
+                .expect("tire+zwsp sayfası");
+            assert_eq!(
+                hyphen_hit.match_length,
+                Some(12),
+                "{}: kaynak aralığı",
+                mode.tag()
+            );
+            // PDF'ten kopyalanan sorgu da aynı sınıfı taşır.
+            let copied = search_with(&db, &case_id, "bedel\u{200B}\nlini", mode);
+            assert_eq!(
+                copied.total,
+                Some(4),
+                "{}: görünmez kırılmalı sorgu düz belgeleri bulmalı",
+                mode.tag()
+            );
+            assert_eq!(
+                copied.resolved_query,
+                "bedellini",
+                "{}: çözülen sorgu",
+                mode.tag()
+            );
+        }
+
+        // `Tam` noktalama/boşluk duyarlılığını korur: yalnız düz yazım.
+        let exact = search_with(&db, &case_id, "bedellini", SearchMode::Exact);
+        assert_eq!(exact.hits.len(), 1, "Tam yalnız düz yazımı bulur");
+        assert_eq!(exact.hits[0].raw_text, plain);
     }
 
     /// F12-T14x — aday ifadesinin biçimi: `İfade`/`Esnek` bölünme

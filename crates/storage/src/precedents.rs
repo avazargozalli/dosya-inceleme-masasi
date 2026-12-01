@@ -2243,10 +2243,15 @@ pub(crate) fn locate_in_text(text: &str, needle: &str, mode: SearchMode) -> Opti
     if !has_invisible(text) && !has_invisible(needle) {
         return locate_in_text_plain(text, needle, mode);
     }
-    let (clean_text, map) = crate::parsing::strip_invisible_with_map(text);
+    let (clean_text, map) = crate::parsing::strip_invisible_for_location(text);
+    // F12-T14ao: kırılma işaretleri iğnede de korunur; dehyphenate katmanı
+    // satır sonuyla birleşmeyi bunlar üzerinden kurar.
     let clean_needle: String = needle
         .chars()
-        .filter(|ch| !crate::parsing::is_invisible_format(*ch))
+        .filter(|ch| {
+            !crate::parsing::is_invisible_format(*ch)
+                || crate::parsing::is_invisible_break_marker(*ch)
+        })
         .collect();
     let clean_needle = clean_needle.trim();
     if clean_needle.is_empty() || map.is_empty() {

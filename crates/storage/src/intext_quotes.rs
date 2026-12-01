@@ -5977,4 +5977,83 @@ mod tests {
         assert_eq!(library.quotes[0].state, "found");
         assert_eq!(library.quotes[0].matches[0].method.as_str(), "apostrophe");
     }
+
+    /// F12-T14ao — metin içi alıntı: görünmez satır kırma işareti (ZWSP) ve
+    /// satır sonu çevresindeki görünmezler kelime birleştirmesini engellemez;
+    /// alıntı `dehyphenated` katmanında bulunur ve konum **kaynak aralığını**
+    /// kapsar. Paragraf ayrımı ve ZWNJ birleştirilmez (negatif kontroller);
+    /// alıntının kendisi PDF'ten kırılmayla kopyalanmışsa düz kaynakta bulunur.
+    #[test]
+    fn quotes_match_words_split_by_an_invisible_line_break() {
+        let quote = "kira bedelini ödemediğini";
+        let cases = [
+            (
+                "zwsp",
+                "Davacı kira bedel\u{200B}\nini ödemediğini söyledi.",
+                2usize,
+            ),
+            (
+                "hyphen_zwsp",
+                "Davacı kira bedel-\u{200B}\nini ödemediğini söyledi.",
+                3,
+            ),
+            (
+                "hyphen_nl_zwsp",
+                "Davacı kira bedel-\n\u{200B}ini ödemediğini söyledi.",
+                3,
+            ),
+        ];
+        for (name, source, extra) in cases {
+            let db = db();
+            let case_id = new_case(&db, name);
+            add_document(&db, &case_id, "Karar.pdf", &[source]);
+            let report = check(&db, &case_id, &format!("“{quote}”"), None);
+            assert_eq!(report.quotes[0].state, "normalized", "{name}: bulunmalı");
+            assert_eq!(report.exact, 0, "{name}: birebir sayılmaz");
+            let position = report.quotes[0].position.as_ref().expect("konum");
+            assert_eq!(position.match_kind, "dehyphenated", "{name}: katman");
+            let expected = i64::try_from(quote.chars().count() + extra).unwrap();
+            assert_eq!(
+                position.char_end - position.char_start,
+                expected,
+                "{name}: kaynak aralığı görünmez + satır sonunu kapsar"
+            );
+        }
+        // Negatif kontroller: paragraf ayrımı ve ZWNJ birleştirilmez.
+        for (name, source) in [
+            (
+                "paragraph",
+                "Davacı kira bedel\u{200B}\n\nini ödemediğini söyledi.",
+            ),
+            (
+                "zwnj",
+                "Davacı kira bedel\u{200C}\nini ödemediğini söyledi.",
+            ),
+        ] {
+            let db = db();
+            let case_id = new_case(&db, name);
+            add_document(&db, &case_id, "Karar.pdf", &[source]);
+            let report = check(&db, &case_id, &format!("“{quote}”"), None);
+            assert_eq!(report.not_found, 1, "{name}: birleşmemeli");
+        }
+        // Alıntı PDF'ten kırılmayla kopyalanmış: düz kaynakta bulunur.
+        let db = db();
+        let case_id = new_case(&db, "quote_break");
+        add_document(
+            &db,
+            &case_id,
+            "Karar.pdf",
+            &["Davacı kira bedelini ödemediğini söyledi."],
+        );
+        let report = check(&db, &case_id, "“kira bedel\u{200B}\nini ödemediğini”", None);
+        assert_eq!(report.quotes[0].state, "normalized");
+        assert_eq!(
+            report.quotes[0]
+                .position
+                .as_ref()
+                .expect("konum")
+                .match_kind,
+            "dehyphenated"
+        );
+    }
 }
