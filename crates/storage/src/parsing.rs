@@ -1475,9 +1475,22 @@ pub(crate) fn turkish_lower(text: &str) -> String {
     out
 }
 
+/// Bidi **yön işareti** mi (F12-T14ap)? `U+200E` (LRM, soldan sağa), `U+200F`
+/// (RLM, sağdan sola) ve `U+061C` (ALM, Arapça harf işareti) **harf taşımaz**;
+/// metnin görsel yönünü bildirir. Word/PDF metin katmanı bunları kelimenin
+/// içine sokabilir (karışık yönlü satır), kullanıcı göremez.
+///
+/// Aile **kapalıdır**: bidi *override/embedding* denetimleri (`U+202A–202E`,
+/// `U+2066–2069`) burada **değildir** — onlar metni görsel olarak yeniden
+/// sıralar (gizleme/sahteleme aracı); sessizce yok sayılmazlar.
+pub(crate) fn is_bidi_direction_mark(ch: char) -> bool {
+    matches!(ch, '\u{200E}' | '\u{200F}' | '\u{061C}')
+}
+
 /// Görünmez **biçim** karakterleri (F12-T14ac): yumuşak tire (`U+00AD`),
 /// sıfır genişlikli boşluk (`U+200B`), sıfır genişlikli bitişmez/bitişir
-/// (`U+200C`/`U+200D`), kelime birleştirici (`U+2060`) ve BOM (`U+FEFF`).
+/// (`U+200C`/`U+200D`), kelime birleştirici (`U+2060`) ve BOM (`U+FEFF`);
+/// F12-T14ap ile bidi **yön işaretleri** (`U+200E`/`U+200F`/`U+061C`).
 ///
 /// PDF/DOCX metin katmanı ve panodan kopyalama bunları kelimenin **içine**
 /// sokabilir; görünmez oldukları için kullanıcı aradaki farkı göremez.
@@ -1489,7 +1502,7 @@ pub(crate) fn is_invisible_format(ch: char) -> bool {
     matches!(
         ch,
         '\u{00AD}' | '\u{200B}' | '\u{200C}' | '\u{200D}' | '\u{2060}' | '\u{FEFF}'
-    )
+    ) || is_bidi_direction_mark(ch)
 }
 
 /// Birleşen (combining) işaretler ve birleşik karşılıkları **tek** yerde
@@ -5933,6 +5946,127 @@ mod tests {
         );
         // Ligatür + görünmez birlikte: ikisi de sunum artefaktıdır.
         assert_eq!(fold_ws("tara\u{FB02}\u{200B}ar"), "taraflar");
+    }
+
+    /// F12-T14ap — **yön (bidi) işaretleri** de görünmez sunum artefaktıdır:
+    /// `U+200E` (LRM), `U+200F` (RLM) ve `U+061C` (ALM) metnin **görsel
+    /// yönünü** bildirir, harf taşımaz. Word/PDF metin katmanı bunları
+    /// kelimenin içine sokabilir; kullanıcı göremez. Eşleşmede yok sayılırlar
+    /// (T14ac ailesiyle aynı yol).
+    ///
+    /// Aile **kapalıdır**: bidi *override/embedding* denetimleri
+    /// (`U+202A–202E`, `U+2066–2069`) dışarıda — onlar metni görsel olarak
+    /// yeniden sıralar (gizleme aracı); sessizce yok sayılmaz.
+    #[test]
+    fn bidi_direction_marks_are_invisible_presentation_artifacts() {
+        for mark in ['\u{200E}', '\u{200F}', '\u{061C}'] {
+            let broken = format!("bedel{mark}lini");
+            assert_eq!(fold_ws(&broken), "bedellini", "Tam katlaması: {mark:?}");
+            assert_eq!(
+                exact_tokens(&broken),
+                vec!["bedellini".to_string()],
+                "İfade belirteçleri: {mark:?}"
+            );
+            assert_eq!(
+                fold_tokens(&broken),
+                vec!["bedellini".to_string()],
+                "Esnek belirteçleri: {mark:?}"
+            );
+        }
+        // Negatif: bidi override/embedding **yok sayılmaz** — belirteci böler.
+        for control in ['\u{202E}', '\u{2067}'] {
+            let broken = format!("bedel{control}ini");
+            assert_eq!(
+                exact_tokens(&broken),
+                vec!["bedel".to_string(), "ini".to_string()],
+                "override belirteci bölmeli: {control:?}"
+            );
+        }
+        assert_eq!(
+            exact_tokens("bedel lini"),
+            vec!["bedel".to_string(), "lini".to_string()],
+            "gerçek boşluk birleşmez"
+        );
+        // Yön işareti **kırılma noktası değildir**: tek başına satır sonuyla
+        // birleştirmez (ZWSP'den farkı budur); tire varsa birleştirmeyi
+        // engellemez (görünmez olduğu için atlanır).
+        let joined = |text: &str| -> String {
+            dehyphenated_chars(text)
+                .into_iter()
+                .map(|(ch, _)| ch)
+                .collect()
+        };
+        assert_eq!(
+            joined("bedel\u{200F}\nlini"),
+            "bedel\u{200F}\nlini",
+            "yön işareti satır kırma noktası sayılmaz"
+        );
+        assert_eq!(
+            joined("bedel-\u{200F}\nlini"),
+            "bedellini",
+            "tire ile satır sonu arasındaki yön işareti birleştirmeyi engellemez"
+        );
+    }
+
+    /// F12-T14ap — **uçtan uca arama:** kaynak metinde kelimenin içinde RLM
+    /// (`U+200F`) varken düz yazılmış sorgu üç kipte de bulur; konum **kaynak
+    /// aralığıdır** (görünmez karakter uzunluğa dahil) ve snippet kaynağı
+    /// gösterir. Sorgu tarafı da aynı çekirdekten geçer (PDF'ten kopyalama).
+    #[test]
+    fn file_search_ignores_bidi_direction_marks_inside_words() {
+        let (db, case_id, version_id) = setup();
+        let marked = "Davacı kira bedel\u{200F}ini ödemediğini söyledi.";
+        let plain = "Davacı kira bedelini ödemediğini söyledi.";
+        store_texts(&db, &case_id, &version_id, &[marked, plain]);
+
+        for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
+            let page = search_with(&db, &case_id, "bedelini", mode);
+            assert_eq!(
+                page.total,
+                Some(2),
+                "{}: RLM'li ve düz sayfa bulunmalı",
+                mode.tag()
+            );
+            let hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == marked)
+                .expect("RLM'li sayfa");
+            assert_eq!(hit.match_start, Some(12), "{}: konum", mode.tag());
+            assert_eq!(
+                hit.match_length,
+                Some(9),
+                "{}: uzunluk kaynak karakter sayısıdır (RLM dahil)",
+                mode.tag()
+            );
+            assert!(
+                hit.snippet.contains("bedel\u{200F}ini"),
+                "{}: snippet kaynağı gösterir",
+                mode.tag()
+            );
+
+            // PDF'ten kopyalanan sorgu da görünmez taşır; ayıklanır.
+            let copied = search_with(&db, &case_id, "bedel\u{200E}ini", mode);
+            assert_eq!(
+                copied.total,
+                Some(2),
+                "{}: yön işaretli sorgu iki yönlü eşleşmeli",
+                mode.tag()
+            );
+        }
+
+        // Negatif: bidi **override** (`U+202E`, sağdan sola yazma) yok sayılmaz —
+        // metni görsel olarak yeniden sıralar, kelimeyi birleştirmez.
+        let override_text = "Davacı kira bedel\u{202E}ini ödemediğini söyledi.";
+        store_texts(&db, &case_id, &version_id, &[override_text]);
+        for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
+            let page = search_with(&db, &case_id, "bedelini", mode);
+            assert!(
+                !page.hits.iter().any(|hit| hit.raw_text == override_text),
+                "{}: bidi override yok sayılmamalı",
+                mode.tag()
+            );
+        }
     }
 
     /// F12-T14ac — `Tam` aday ifadesi: görünmez karakter FTS'te belirteci

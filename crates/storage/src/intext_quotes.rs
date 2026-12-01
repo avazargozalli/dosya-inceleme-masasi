@@ -4350,11 +4350,49 @@ mod tests {
         );
     }
 
-    /// Negatif kontroller: görünmez katman **gerçek boşluğu** kapatmaz ve
-    /// aile dışındaki `Cf` işaretlerini yok saymaz (aile `parsing`te tek
-    /// yüklemin dediğidir).
+    /// F12-T14ap — **yön (bidi) işaretleri** de görünmez sunum artefaktıdır:
+    /// `U+200E` (LRM), `U+200F` (RLM) ve `U+061C` (ALM) harf taşımaz, metnin
+    /// görsel yönünü bildirir. Alıntı doğrulaması üçünü de `invisible`
+    /// katmanında yok sayar; birebir sayılmaz, anchor'a bağlanmaz; konum
+    /// **kaynak aralığıdır** (işaret uzunluğa dahil).
     #[test]
-    fn invisible_tier_does_not_close_real_spaces_or_foreign_format_characters() {
+    fn bidi_direction_marks_match_in_the_invisible_tier() {
+        for mark in ['\u{200E}', '\u{200F}', '\u{061C}'] {
+            let db = db();
+            let case_id = new_case(&db, "Yön işareti");
+            let source = format!("Davacı kira bedel{mark}ini ödemediğini söyledi.");
+            add_document(&db, &case_id, "Karar.pdf", &[&source]);
+
+            let report = check(&db, &case_id, "“kira bedelini ödemediğini”", None);
+
+            assert_eq!(
+                report.not_found, 0,
+                "yön işareti eşleşmeyi engelledi: {mark:?}"
+            );
+            assert_eq!(report.normalized, 1, "katman: {mark:?}");
+            assert_eq!(
+                report.exact, 0,
+                "görünmez karakter birebir sayılmaz: {mark:?}"
+            );
+            let position = report.quotes[0].position.as_ref().expect("konum");
+            assert_eq!(position.match_kind, "invisible", "{mark:?}");
+            assert_eq!(position.char_start, 7, "{mark:?}");
+            // Kaynak aralığı görünmez karakteri **kapsar**: alıntı 25, kaynak 26.
+            assert_eq!(position.char_end - position.char_start, 26, "{mark:?}");
+            assert!(
+                position.source_text.contains(mark),
+                "{mark:?}: kaynak metin işareti göstermeli: {}",
+                position.source_text
+            );
+        }
+    }
+
+    /// Negatif kontroller: görünmez katman **gerçek boşluğu** kapatmaz ve
+    /// **bidi override/embedding** denetimlerini (`U+202E` RLO, `U+2067` RLI)
+    /// yok saymaz — onlar metni görsel olarak **yeniden sıralar** (gizleme
+    /// aracı), harf taşıyan yön işaretleriyle aynı aile değildir.
+    #[test]
+    fn invisible_tier_does_not_close_real_spaces_or_bidi_override_controls() {
         let db = db();
         let case_id = new_case(&db, "Görünmez negatif");
         add_document(
@@ -4367,15 +4405,22 @@ mod tests {
             &db,
             &case_id,
             "B.pdf",
-            &["Davacı kira bedel\u{061C}ini ödemediğini söyledi."],
+            &["Davacı kira bedel\u{202E}ini ödemediğini söyledi."],
+        );
+        add_document(
+            &db,
+            &case_id,
+            "C.pdf",
+            &["Davacı kira bedel\u{2067}ini ödemediğini söyledi."],
         );
 
         let report = check(&db, &case_id, "“kira bedelini ödemediğini”", None);
 
         assert_eq!(
             report.not_found, 1,
-            "gerçek boşluk ya da aile dışı Cf eşleşmemeli: {report:?}"
+            "gerçek boşluk ya da bidi override eşleşmemeli: {report:?}"
         );
+        assert_eq!(report.normalized, 0, "hiçbir belge eşleşmemeli");
     }
 
     /// Birebir katman **değişmedi**: iki tarafta da aynı görünmez karakter
