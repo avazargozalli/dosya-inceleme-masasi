@@ -8,7 +8,7 @@
 - **Kod:** `crates/storage/src/lib.rs` (güncelleme zarfı + `rollback_vault`),
   `crates/storage/src/atomic.rs` (sabit bağlantı, geçici artık süpürme,
   tatbikat kancası), `crates/storage/src/error.rs` (`E_DB_ROLLBACK_WAL`,
-  `E_DB_IO`), `crates/storage/src/pre_update.rs` (yedek keşfi +
+  `E_DB_ROLLBACK_JOURNAL`, `E_DB_IO`), `crates/storage/src/pre_update.rs` (yedek keşfi +
   `rollback_and_resume`), `crates/storage/src/upgrade_tests.rs`,
   `crates/storage/tests/rollback_drill.rs`,
   `apps/desktop/src-tauri/src/commands.rs`
@@ -45,6 +45,9 @@ Aşağıdaki davranışlar testle sabitlendi; hiçbiri "tasarım niyeti" değild
 6. **Dolu yan dosya varken geri dönüş başlamaz.** Kasa yanında dolu `-wal`/
    `-shm` varsa (başka süreç/ düzgün kapanmamış kasa) `E_DB_ROLLBACK_WAL`
    döner; yan dosyalar yerinden oynatılıp içlerindeki işlemler kaybettirilmez.
+   Dolu `-journal` (geri alma günlüğü) varsa `E_DB_ROLLBACK_JOURNAL` döner:
+   günlükteki eski sayfalar `rename` sonrası **yeni** dosyaya uygulanıp kasayı
+   bozardı (2026-12-01 tatbikatı).
 7. **Disk doluysa geri dönüş başlamaz.** Yedek geçici ada kopyalanırken
    `E_DISK_FULL` döner; kasa **bayt bayt** değişmez, hedefte yarım dosya
    kalmaz. Dolu diskte kasa açılamıyorsa hata artık "yanlış anahtar" değil
@@ -217,7 +220,12 @@ cargo test -p dim-storage pre_update
   (ölçüldü: 301 kayıt).
 - **Tek yazıcı:** geri dönüş kasa kilidi altında çalışır; süre kasa boyutu ve
   migrasyon sayısıyla artar, bu sırada arayüzün diğer kasa komutları bekler.
-  Dolu `-wal` görülürse geri dönüş **başlamaz** (`E_DB_ROLLBACK_WAL`).
+  Dolu `-wal` görülürse geri dönüş **başlamaz** (`E_DB_ROLLBACK_WAL`); dolu
+  `-journal` görülürse yine **başlamaz** (`E_DB_ROLLBACK_JOURNAL`, 2026-12-01).
+- **Günlük kapısı varlık/doluluk düzeyindedir:** SQLite'ın "sıcak günlük"
+  tanımını (başlık sağlaması) yeniden uygulamaz; bayt taşıyan her `-journal`
+  geri dönüşü durdurur. Eskimiş/geçersiz günlük de bir kez açılışla temizlenir,
+  veri kaybı yoktur — kapı **fail-closed**'dur.
 - **Arayüz görsel QA'sı yok:** Tauri penceresi bu ortamda açılmadı; kart
   typecheck + birim testleri + üretim derlemesiyle doğrulandı, gerçek tıklama
   ve ekran görüntüsü doğrulaması yapılmadı. Bu turda karta iki sınır satırı
@@ -336,3 +344,70 @@ yeni şemada hâlâ geçerli olduğunun kanıtı.
   hata ayıklama derlemesinde; ağ birimi, uyku/uyanma, harici disk kopması ve
   bulut eşleme klasörleri denenmedi; her iki disk-dolması ayağı da yerel imajda
   (8 MB APFS / 32 MB exFAT) ölçüldü. Arayüz görsel QA'sı **insan bekliyor**.
+
+### 2026-12-01 — sıcak işlem günlüğü (`-journal`) kapısı (yeni ayak)
+
+Şema değişmedi (v68). Bu tur **yeni bir davranış** ekler: geri dönüş, kasa
+yanında dolu `-journal` varken **başlamaz**. Tatbikat gerçek dosyalarla ve
+öldürülen bir çocuk süreçle koşuldu.
+
+**Ölçülen kusur (kırmızı-önce).** Kasa normalde WAL kipindedir; ama geri alma
+(rollback) günlük kipinde açılmış bir kasa ya da düzgün kapanmamış eski bir
+dosya `vault.db-journal` bırakabilir. Bugüne dek `rollback_vault` yalnız dolu
+`-wal`/`-shm` dosyalarına bakıyordu; dolu `-journal` **hiçbir kapıya
+takılmıyordu**. Çocuk süreç kasayı DELETE kipinde açtı, küçük sayfa önbelleğiyle
+(`cache_size=2`) yarım işlem başlattı ve `SIGKILL` aldı →
+`vault.db-journal` **36.360 bayt** (SQLite sihirli başlığı doğrulandı; kasa
+905.216 bayt). Düzeltmeden önce `rollback_vault` bu günlüğü yok saydı, yedeği
+`rename` ile yerine koydu ve dosyayı doğrularken SQLite sıcak günlüğü **yeni**
+dosyaya uyguladı:
+
+- dönen hata `E_DB_MIGRATION_BACKUP` — "güncelleme öncesi yedek alınamadı veya
+  doğrulanamadı: E_DB_SQL: SQL hatası: vtable constructor failed:
+  text_segments_fts"; yani hata **yedeği suçluyor**, oysa yedek sağlam;
+- sıcak günlük **silindi** — yarım kalan işlemin kurtarma kaydı yok edildi;
+- güvenlik kopyası geri konduktan sonra kasa **açılamadı**:
+  `DatabaseCorrupt: database disk image is malformed` — yarım işlemin sayfaları
+  günlüksüz kaldı; dosya boyutu aynı kaldı ama içerik bozuk (ayrı koşuda
+  909.312 bayt).
+
+**Düzeltme.** `rollback_vault`, dolu `-wal`/`-shm` kapısının hemen ardından
+`journal_has_data` ile **dolu** `-journal` görürse `E_DB_ROLLBACK_JOURNAL` ile
+durur; kasa ve günlük bayt bayt korunur, güvenlik kopyası/geçici dosya
+oluşmaz. **Boş** günlük (SQLite onu sıcak saymaz) engellemez. Kurtarma tek
+adım: kasa bir kez açılıp kapanınca günlük uygulanır ve silinir, sonra geri
+dönüş normal çalışır. Arayüz eşlemesinde kod `retryable=true` (`ApiError`).
+
+**Testler (yeni 3, `crates/storage/tests/rollback_drill.rs`):**
+
+- `drill_child_leaves_hot_journal` — yardımcı çocuk (env yoksa hiçbir şey
+  yapmaz); DELETE kipi + `cache_size=2` + yarım işlem + öldürülme.
+- `rollback_refuses_while_a_hot_journal_is_present` — gerçek sıcak günlük:
+  `E_DB_ROLLBACK_JOURNAL`, kasa ve günlük bayt bayt aynı, dosya kümesi
+  değişmedi, sonra açılış günlüğü tüketir (yarım işlem görünmez) ve geri dönüş
+  yedekteki veriye iner.
+- `empty_journal_does_not_block_rollback` — negatif kontrol (boş günlük).
+
+**Kapı (`scratch/dim-t16b-gate.py`, log `dim-t16b-gate-v2.log`):** taban üç
+test yeşil; **5/5 KANIT** — M1 kapı kaldırılır, M2 günlük hiç dolu sayılmaz,
+M3 (gevşetme) boş günlük de engeller, M4 eşik hatası (yalnız >10 MB engeller),
+M5 yanlış hata kodu; her mutantta hedef test kırmızı, geri yazım sha256
+`2aab6be2…`/`31b4eb58…` **birebir**. Dürüst olay: ilk kapı koşusu 3/5 verdi —
+M3 metni iki yerde eşleşti, M4 `with_file_name` yüzünden aynı dizine baktığı
+için davranışsızdı → mutantlar düzeltilip kapı **baştan** koşuldu; ilk
+hükümler kanıt sayılmadı.
+
+**Aynı turda yeniden koşulanlar:** öldürme ayağı
+(`killing_rollback_before_install_keeps_vault_readable`) yeşil; imaj ayakları
+(APFS `E_DISK_FULL`, exFAT `linked=false`) **bu turda yeniden koşulmadı** —
+değişen kod yolu onların önünde yalnız yeni bir erken ret ekliyor, günlük
+yokken davranış aynı; en son 2026-11-24'te v68'de ölçüldüler.
+
+**Dürüst sınırlar:** (a) kapı **varlık/doluluk** düzeyindedir, SQLite'ın
+"başlık sağlaması" denetimini yeniden uygulamaz (fail-closed); (b) kurtarma
+kasayı bir kez açıp kapatmayı gerektirir; uygulama bunu kendiliğinden
+yapmıyorsa kullanıcıya mesaj bunu söyler; (c) tatbikat macOS/APFS + hata
+ayıklama derlemesinde; Windows'ta `-journal` semantiği ve gerçek Tauri
+penceresi/görsel QA **insan bekliyor**; (d) yerel ağaçta başka ajanın
+commit'siz `0069` migrasyonu vardı — tatbikat yerelde v69'da koştu; testler
+`CURRENT_SCHEMA_VERSION` kullanır, CI'da v68'de de koşar.
