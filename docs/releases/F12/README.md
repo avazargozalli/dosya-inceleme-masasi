@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez) (2026-11-30) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur** (2026-12-02) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -4173,3 +4173,65 @@ gerekmez; (e) birleştirme metin eşleşmesidir, anlam değil; `exact` sayılmaz
 anchor'a bağlanmaz; (f) künye adı eşleşmesi birim düzeyinde ölçüldü — gerçek
 macOS dosya sistemi + gerçek Tauri penceresi ve gerçek Word/PDF korpusu
 **insan bekliyor**; görsel QA **insan bekliyor**.
+
+## F12-T06 genişletmesi 6 — künye başlığı: büyük harf (`İ`) ve ayrışmış yazım (2026-12-02)
+
+**Ölçülen kusur.** Avukat Excel'de künye başlıklarını **büyük harfle** yazar:
+`DOSYA;MAHKEME;DAİRE;ESAS;KARAR;TARİH;BAŞLIK;ETİKETLER`. `header_key`
+başlığı yalnız Unicode küçük harfe indiriyordu; `İ` küçük harfte **iki kod
+noktası** üretir (`i` + `U+0307`) ve hiçbir sütunla eşleşmez. Kırmızı-önce
+ölçüldü (`scratch/dim-t06g6-red.log`, 2/2 KIRMIZI): içe alma `E_MANIFEST` —
+“bilinmeyen sütun “dai̇re”” / “başlik” (görünen ada değil kod noktalarına
+bakılınca `dai`+`U+0307`+`re`; `bas`+`U+0327`+`lik`). Yani avukatın başlığı
+**gözle doğru**, program için tanınmıyordu. İki yan vaka aynı sınıf:
+macOS panosundan yapıştırılan ayrışmış (NFD) başlık (`S`+`U+0327` → `Ş`) ve
+Türkçe `BAŞLIK`ın noktasız `ı`sı (`to_lowercase` ASCII `I`yı `i` yapar,
+sütun adı `başlık`tır).
+
+**Kural (tek tablo).** `header_key` = BOM/boşluk kırp → **Unicode küçük
+harf** → `compose_precomposed_owned` (T14aq'nın tek tablosu; ikinci eşleme
+yok). Böylece `DAİRE`/`TARİH`/`ETİKETLER` `daire`/`tarih`/`etiketler`e iner,
+ayrışmış `Ş` birleşir. Başlık **etiket**tir, dosya adı gibi **kimlik değil**:
+`name_key`nin Türkçe `I`→`ı` kuralı buraya uygulanmaz — İngilizce `ISSUE`
+korunur. Türkçe `BAŞLIK` bu yüzden `başlik`e iner; `column_for` **iki
+yazımı** da tanır (`başlık` | `başlik` | `baslik` | `title`). Çift sütun
+kapısı anahtar dizgesini değil **sütun kimliğini** karşılaştırır (değişmedi):
+`BAŞLIK;başlık` yine “sütun iki kez tanımlı”. Tanınmayan başlık (`OKUL`)
+hâlâ açık `E_MANIFEST` — tahmin yok.
+
+**Yerel kanıt (ölçüldü).** Kırmızı-önce **2/2 KIRMIZI**
+(`scratch/dim-t06g6-red.log`: `dai̇re`, `başlik`); düzeltmeden sonra
+`precedent_import` **32/32** (`scratch/dim-t06g6-green2.log`; 30 → 32). Tam
+lib paketi **908 passed · 1 ignored · 0 failed · 867,31 s**
+(`scratch/dim-t06g6-libtest.log`, EXIT=0; `CARGO_PROFILE_TEST_DEBUG=0` —
+yalnız hata ayıklama bilgisi kapalı, disk için; test semantiği aynı).
+`clippy -p dim-storage --all-targets -- -D warnings` **EXIT=0**
+(`scratch/dim-t06g6-clippy.log`); `rustfmt --edition 2021 --check` temiz.
+
+**Mutasyon kapısı** (`scratch/dim-t06g6-gate.py`, log
+`scratch/dim-t06g6-gate.log`): taban üç hedef YEŞİL; **6/6 KANIT · geri
+yazım sha256 `898fd136…` birebir** — M1 birleştirme kalkar, M2 Unicode
+küçük harf yerine `turkish_lower` (İngilizce `ISSUE` kırılır), M3 `başlik`
+ikinci yazımı silinir, M4 tanınmayan başlık sessizce `konu` sayılır (`OKUL`
+kabul — gevşetme), M5 BOM kırpma kalkar (mevcut BOM'lu test kırmızı), M6
+küçük harfe inme kalkar; her mutantta hedef test kırmızı.
+
+**CI (ölçüldü, iş iş).** Kod `f85c3a0` (1 dosya, **+68/−3**) → `ci.yml` run
+**`46758556230` 10/10 YEŞİL**: `dim-storage` **906** iki OS'ta
+(`1 ignored`): macos-15 **668,51 s** / ubuntu-latest **1.729,01 s** (904 → 906
+= bu dilimin 2 testi); `arayüz` 67 dosya / **1514** test, paket
+`index-CmXiKRxt.js` 736,70 kB / gzip 195,36 kB (değişmedi — dilim çekirdek);
+`masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**, gerçek
+worker testleri 5/5; `windows güvenli depo`, SBOM, sözleşmeler, belge
+worker'ı, sürüm paketi manifesti ve kaynak arşivi yeşil.
+
+**Dürüst sınırlar:** (a) katlama yalnız `I`/`İ` belirsizliğini çözer; diğer
+harflerde büyük/küçük farkı Unicode küçük harfle zaten kapanır; (b) ayrışmış
+başlık yalnız `compose_precomposed` tablosunun ailesinde birleşir (Latin-1 +
+Latin Extended-A) — Ext-B harfli başlık eşleşmez; (c) sütun adları **kapalı**
+liste + `başlık`ın iki i yazımı; eşanlamlı başlık eklenmez, tanınmayan başlık
+açık hatadır; (d) `BAŞLIK` ↔ `başlik` bilinçli: başlık etiket, dosya adı
+kimliği değil (o kural T07'de aynen duruyor); (e) gerçek Excel çıktısı ve
+gerçek içe alma penceresiyle uçtan uca **denenmedi** — birim testleri gerçek
+dizgelerle, Windows/Excel ve pencere **insan bekliyor**; (f) görsel QA
+**insan bekliyor**.
