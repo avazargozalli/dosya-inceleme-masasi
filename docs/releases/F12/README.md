@@ -46,6 +46,7 @@
 | F12-T14ai | ✅ | **kalan iki konum katmanı kaynak aralığından okur** (T14ah sonrası son kopyalar): `locate_in_text_plain`in **boşluk katlama** katmanı uzunluğu katlanmış metinden (`extend_over_cluster(&haystack.text, …)`), **harf katlama** katmanı iğnenin sadeleştirilmiş karakter sayısından alıyordu — kaynakta `\n`+boşluk iki karakter tek boşluğa katlanınca `kira bedelini` eşleşmesi 14 yerine **13** (son harf vurgudan düşüyordu), `I`→`i` katlaması katlanmış boşlukla birleşince 12 yerine **10**, NFD son harfte birleşen işaret aralık dışında kalıyordu. İki katman da artık `mapped_span` okur (`map` başlangıcı + `ends` küme bitişi); kullanılmayan `mapped_start` silindi — konumlayıcıda kaynak dışı uzunluk kopyası kalmadı. Kipler/hükümler değişmedi (yalnız `matchStart`/`matchLength`). Şema (v68) ve arayüz değişmedi (2026-11-28) |
 | F12-T14ao | ✅ | **görünmez satır kırma işareti (ZWSP) kelimeyi birleştirir; konum kaynak aralığını korur**: `U+00AD` yumuşak tire satır sonunda birleşiyordu ama **sıfır genişlikli boşluk** (`U+200B`) kırılma işareti sayılmıyordu — `bedel<ZWSP>\nini` görsel olarak `bedelini` okunur; metin içi alıntı `not_found`, dosya araması (`İfade`/`Esnek`) **0 sonuç** veriyordu. Tire ile satır sonu **arasına**/satır **başına** giren görünmez de birleştirmeyi engelliyordu. Ayrıca `locate_in_text` görünmezleri ön temizlikte sildiği için **yumuşak tire + satır sonunda bile konum (vurgu) üretilmiyordu** (`match_length=None`, ölçüldü). Tek çekirdek: `is_invisible_break_marker` = `U+00AD`\|`U+200B` (ZWNJ/ZWJ/WJ/BOM **değil**), `continuation_after_line_hyphen` görünmezleri atlar, `may_dehyphenate` sınıfı bilir, `strip_invisible_for_location` kırılma işaretlerini korur. `Tam` noktalama/boşluk duyarlılığını korur (yalnız düz yazım); paragraf, ZWNJ ve gerçek tire birleşmez. Şema (v68) ve arayüz değişmedi (2026-12-01) |
 | F12-T14ap | ✅ | **bidi yön işaretleri (LRM/RLM/ALM) görünmez sunum artefaktıdır** (T14ao'da «ayrı ürün kararı» bırakılan aile kapandı): Word/PDF karışık yönlü satırlarda `U+200E` (LRM), `U+200F` (RLM) ve `U+061C` (ALM) bırakır — üçü de harf taşımaz, kullanıcı göremez; alıntı `not_found` (beklenen 0), dosya araması `Tam` kipinde 2 sayfadan **1**'i (sessiz yanlış negatif) veriyordu. Tek yüklem `parsing::is_bidi_direction_mark`; `is_invisible_format` kapsar — arama belirteçleri, alıntı katmanları ve konum temizliği aynı yüklemi okur. Aile **kapalı**: bidi override/embedding (`U+202A–202E`, `U+2066–2069`) **yok sayılmaz** (görsel yeniden sıralama = gizleme aracı; negatif kontrol `U+202E`/`U+2067`). Yön işareti **kırılma noktası değildir** (`is_invisible_break_marker` yalnız `U+00AD`/`U+200B`); tire ile satır sonu arasındaysa birleştirmeyi engellemez. Eşleşme `exact` değil, anchor'a bağlanmaz; konum **kaynak aralığıdır** (alıntı 25 / kaynak 26). Şema (v68) ve arayüz değişmedi (2026-12-01) |
+| F12-T14aq | ✅ | **ayrışmış (NFD) Türkçe olmayan Latin harfi arama ve alıntıda birleşir** (T14af/T14ap dürüst sınırı (e) kapandı): kaynak PDF/Word `é`yi `e` + `U+0301` yazar (LaTeX/InDesign çıktısı, macOS pano); alıntı `not_found` (kırmızı-önce: beklenen 0, alınan 1), dosya araması `Tam` kipinde 2 sayfadan **1**'i (sessiz yanlış negatif). Tek tablo `dim_evidence::compose_precomposed` (adı `compose_turkish`ten genişledi) — **Latin-1 Supplement + Latin Extended-A** kanonik çiftleri (Unicode verisinden **161 çift**, **13 işaret**); `is_composable_mark`, `ComposedChars`, `tokens_with`, `mapped_text` ve `normalize` aynı tabloyu okur; Türkçe kanonik + ek çiftler korunur. Aksan **harf kimliğidir**: `cafe` ↛ `café`, `é` ≠ `è` (negatif). Aile **kapalı**: Ext-B (`ș`/`ț`), dot below, hook above, Latin dışı dışarıda. Yan fayda: künye dosya adı eşleşmesi macOS/HFS ayrışmış adı (`cafe<U+0301>.pdf`) birleşik adla eşler (T14af negatifi tersine döndü). Şema (v68) ve arayüz değişmedi (2026-12-01) |
 
 ## F12-T11 — kaynak kullanım koşulu ve korpus dağıtım kapısı
 
@@ -4089,3 +4090,86 @@ ayrıştırma gerekmez** (uçtan uca test üretim normalizasyon yolunu kullanır
 **hâlâ eşleşmiyor** — ayrı ürün kararı olarak açık; (f) gerçek Word/PDF
 korpusu ve gerçek Tauri penceresi + görsel QA **insan bekliyor** (dizge
 düzeyinde ölçüldü).
+
+## F12-T14aq — ayrışmış (NFD) Türkçe olmayan Latin harfi arama ve alıntıda birleşir (2026-12-01)
+
+**Ölçülen kusur (iki yol, aynı sınıf).** Word/LaTeX/InDesign kaynaklı PDF'ler
+ve macOS panosu Avrupa Latin harflerini **ayrışmış (NFD)** yazabilir: `é` iki
+kod noktasıdır (`e` + `U+0301`). T14af tablosu yalnız **Türkçe** harflerini
+birleştiriyordu; bu yüzden:
+
+1. **Metin içi alıntı:** kaynak `… Société Générale …` yazarken (ayrışmış)
+   avukatın `é` yazan alıntısı `not_found` düşüyordu (kırmızı-önce ölçüldü:
+   `not_found=1`, beklenen 0). Kullanıcı iki kod noktasını tek harf görür.
+2. **Dosya araması:** `Générale` sorgusu ayrışmış sayfayı **hiç bulamıyordu** —
+   `Tam` kipinde 2 sayfadan **1**'i (sessiz yanlış negatif).
+
+**Kural (tek tablo, kapalı aile).** `dim_evidence::compose_turkish` →
+`compose_precomposed` olarak **adlandırıldı ve genişletildi**: tablo artık
+**Latin-1 Supplement + Latin Extended-A** kanonik (NFC) çiftlerini kapsar —
+Unicode verisinden üretilen **161 çift**, **13 işaret** (`U+0300`, `U+0301`,
+`U+0302`, `U+0303`, `U+0304`, `U+0306`, `U+0307`, `U+0308`, `U+030A`,
+`U+030B`, `U+030C`, `U+0327`, `U+0328`). `is_composable_mark` (ön kapı)
+aynı 13 işareti bilir; `ComposedChars` (alıntı katmanları), `tokens_with`
+(arama), `mapped_text` (konum kümesi) ve `normalize` **aynı** tabloyu okur —
+ikinci liste yok. Türkçe kanonik çiftler (`ş`, `ğ`, `ü`, `â`, `İ`…) ve
+kanonik olmayan iki ek çift (`i`/`ı` + `U+0307` → `i`, T14af kuralı) aynen
+korunur.
+
+**Aksan harf kimliğidir.** Birleştirme yalnız **yazım biçimi** farkını
+kapatır: `é` ≠ `e` ve `é` ≠ `è` (negatif testler). Düz `cafe` sorgusu
+`café` sayfasını eşleştirmez; farklı aksanlı alıntı `not_found` kalır.
+
+**Aile kapalıdır.** Latin Extended-B (Romanian `ș`/`ț` = `s`+`U+0326`),
+Latin Extended Additional (Vietnamese `ế`…), dot below (`U+0323`), hook above
+(`U+0309`) ve Latin dışı yazı sistemleri birleştirilmez — ayrı ürün kararı.
+Çoklu işaret (taban + iki işaret) tek çiftte kapanır; üçlü küme tam NFC
+değildir.
+
+**Yan fayda (ölçüldü):** künye listesi dosya adı eşleşmesi aynı anahtarı
+kullanır (`name_key`) — macOS/HFS'in ayrışmış yazdığı `cafe\u{0301}.pdf`
+birleşik `café.pdf` satırıyla **eşleşir** (T14af'ta pinlenen negatif tersine
+döndü; Ext-B `ș` negatifi eklendi).
+
+**Kırmızı-önce (ölçüldü).** Düzeltme öncesi: alıntı `not_found=1` (beklenen 0);
+dosya araması `Tam` `Some(1)` (beklenen 2). Düzeltmeden sonra iki uçtan uca
+test yeşil.
+
+**Testler/yerel.** Yeni **3** test: `dim-evidence::precomposed_table_covers_european_latin_and_stays_closed`
+(tablo + kapı + negatif aileler + `normalize`), `intext_quotes::decomposed_latin_letters_outside_the_turkish_table_match_in_their_own_tier`
+(ayrışmış kaynak ↔ birleşik alıntı, simetri, konum **39/35**, negatif `Genele`
+ve `Génèrale`), `parsing::file_search_matches_decomposed_latin_letters_outside_the_turkish_table`
+(üç kipte 2/2 sayfa, konum 19/uzunluk 10 ve NFC 17/8, negatif `Generale` ve
+`Genérale`). Güncellenen pinler: `precedent_import` ayrışmış `é` artık
+**eşleşir** + Ext-B negatifi; `precedents` birim/aralık testleri birleşik
+iğneyle (`ś`) — aralık kuralı değişmedi. Modül sayıları: `dim-evidence`
+**10**, `intext_quotes` **119**, `parsing` **72** (1 ignored), `precedent_import`
+**30**, `precedents` **70**. Tam lib paketi **906 passed · 1 ignored ·
+0 failed · 922,55 s** (`dim-t14aq-libtest.log`, EXIT=0; önceki 904 + bu dilimin
+2 testi). `clippy -p dim-storage -p dim-evidence --all-targets -- -D warnings`
+**EXIT=0**; iki manifestte `cargo fmt --check` temiz.
+
+**Mutasyon kapısı** (`scratch/dim-t14aq-gate.py`, log `dim-t14aq-gate.log`):
+taban dört hedef YEŞİL; **6/6 KANIT · geri yazım sha256 birebir** — M1 `é`
+(e+akut) tablodan çıkar, M2 kapı (`is_composable_mark`) akutu tanımaz, M3
+yanlış eşleme (`è`→`é`), M4 Türkçe ek çift (`i`+üst nokta) kaldırılır, M5
+alıntı `decomposed` katmanı birleştirmeyi atlar, M6 künye adı anahtarı
+birleştirmeyi atlar; her mutantta hedef test kırmızı.
+
+**CI (ölçüldü, iş iş).** Kod `ed63846` (5 dosya, **+489/−75**) → `ci.yml` run
+**`46733547077` 10/10 YEŞİL**: `dim-storage` **904** iki OS'ta (`1 ignored`):
+macos-15 **571,70 s** / ubuntu-latest **1.739,51 s**; `arayüz` 67 dosya /
+**1514** test, paket `index-CmXiKRxt.js 736,70 kB / gzip 195,36 kB` (değişmedi — dilim çekirdek); `masaüstü kabuk`
+**54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**, gerçek worker testleri
+5/5; kalan işler yeşil.
+
+**Dürüst sınırlar:** (a) tablo **kapalı**: Latin-1 + Latin Extended-A;
+Ext-B/Additional/Latin dışı birleşmez; (b) çoklu işaret üçlü küme tam NFC
+değildir (taban + tek işaret çifti birleşir); (c) aksan harf kimliğidir —
+aksansız sorgu aksanlıyı bulmaz (bilinçli; `Esnek` de aksanı silmez);
+(d) `normalized_text` sütununun tanımı değişmedi: eski satırlarda ayrışmış
+işaret sütunda kalır, aday ifadesi bölünmeyi zaten kapsar — yeniden ayrıştırma
+gerekmez; (e) birleştirme metin eşleşmesidir, anlam değil; `exact` sayılmaz,
+anchor'a bağlanmaz; (f) künye adı eşleşmesi birim düzeyinde ölçüldü — gerçek
+macOS dosya sistemi + gerçek Tauri penceresi ve gerçek Word/PDF korpusu
+**insan bekliyor**; görsel QA **insan bekliyor**.
