@@ -4703,6 +4703,74 @@ mod tests {
         assert_eq!(report.not_found, 1, "ü ile ö farklı harftir: {report:?}");
     }
 
+    /// **F12-T14aq — alıntı doğrulamasında ayrışmış (NFD) Türkçe olmayan
+    /// Latin harfi.** T14af tablosu yalnız Türkçe harfleri biliyordu: kaynak
+    /// PDF `Société` kelimesini `e` + `U+0301` olarak yazınca (LaTeX/InDesign
+    /// çıktısı, macOS pano) avukatın `é` yazan alıntısı `not_found` düşüyordu —
+    /// kullanıcı iki kod noktasını tek harf görür. Kural aynı: yazım değil
+    /// **sunum** artefaktı; kendi katmanında kapanır, birebir sayılmaz,
+    /// anchor'a bağlanmaz.
+    #[test]
+    fn decomposed_latin_letters_outside_the_turkish_table_match_in_their_own_tier() {
+        let db = db();
+        let case_id = new_case(&db, "Ayrışmış Latin");
+        add_document(
+            &db,
+            &case_id,
+            "Karar.pdf",
+            &["Alacaklı Socie\u{301}te\u{301} Ge\u{301}ne\u{301}rale bankasına başvurdu."],
+        );
+
+        let report = check(&db, &case_id, "“Société Générale bankasına başvurdu”", None);
+
+        assert_eq!(
+            report.not_found, 0,
+            "ayrışmış Latin harfi eşleşmeyi engelledi"
+        );
+        assert_eq!(report.normalized, 1);
+        assert_eq!(report.exact, 0, "ayrışmış harf birebir sayılmaz");
+        let position = report.quotes[0].position.as_ref().expect("konum");
+        assert_eq!(position.match_kind, "decomposed");
+        assert_eq!(position.char_start, 9);
+        // Kaynak aralığı **iki** ayrışmış harfin işaretlerini de kapsar:
+        // alıntı 35, kaynak 39 (é başına +1).
+        assert_eq!(position.char_end - position.char_start, 39);
+        assert!(
+            position.source_text.contains("Ge\u{301}ne\u{301}rale"),
+            "kaynak metin ayrışmış yazımı göstermeli: {}",
+            position.source_text
+        );
+
+        // **Simetri:** ayrışmış **alıntı**, birleşik (NFC) kaynakta da bulunur.
+        let case_id = new_case(&db, "Ayrışmış Latin alıntı");
+        add_document(
+            &db,
+            &case_id,
+            "NFC.pdf",
+            &["Alacaklı Société Générale bankasına başvurdu."],
+        );
+        let report = check(
+            &db,
+            &case_id,
+            "“Socie\u{301}te\u{301} Ge\u{301}ne\u{301}rale bankasına başvurdu”",
+            None,
+        );
+        assert_eq!(
+            report.not_found, 0,
+            "ayrışmış alıntı NFC kaynakta bulunmalı"
+        );
+        let position = report.quotes[0].position.as_ref().expect("konum");
+        assert_eq!(position.match_kind, "decomposed");
+        assert_eq!(position.char_end - position.char_start, 35);
+
+        // Negatif: aksan **harf kimliğidir** — düz `e` ve farklı aksan (`è`)
+        // bu katmanda eşleşmez (sessiz yanlış eşleşme yok).
+        let report = check(&db, &case_id, "“Société Genele bankasına başvurdu”", None);
+        assert_eq!(report.not_found, 1, "aksansız yazım eşleşmemeli");
+        let report = check(&db, &case_id, "“Société Génèrale bankasına başvurdu”", None);
+        assert_eq!(report.not_found, 1, "é ile è farklı harftir");
+    }
+
     /// Birebir katman değişmedi: iki tarafta da aynı ayrışmış yazım varsa alıntı
     /// bayt bayt eşleşir ve `exact` kalır.
     #[test]
@@ -4814,7 +4882,7 @@ mod tests {
         assert_eq!(position.char_end - position.char_start, 12);
     }
 
-    /// T14ag yalnız `compose_turkish` tablosunu biliyordu; **birebir** katmanda
+    /// T14ag yalnız `compose_precomposed` tablosunu biliyordu; **birebir** katmanda
     /// aralık iğne karakter sayısından geliyordu. Türkçe olmayan aksanla biten
     /// alıntıda (`s` + `U+0301`) kaynak aralığı işareti kapsar — alıntı yine
     /// `exact` hükmündedir (uzunluk düzeltmesi hükmü değiştirmez).

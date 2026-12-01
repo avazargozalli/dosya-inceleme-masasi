@@ -742,7 +742,7 @@ pub(crate) struct MappedText {
     /// `text` içindeki karakter indeksinin kaynak metindeki karakter indeksi.
     pub(crate) map: Vec<usize>,
     /// Her çıktı karakterinin kaynak metindeki **bitiş** indeksi (hariç).
-    /// `map` yalnız tabanı taşır; ayrışmış (NFD) Türkçe harfin birleşen
+    /// `map` yalnız tabanı taşır; ayrışmış (NFD) harfin birleşen
     /// işareti bu vektörde kapanır, böylece eşleşme metnin/iğnenin son
     /// karakteriyle bitse de raporlanan kaynak aralığı işareti kapsar
     /// (F12-T14ag).
@@ -753,7 +753,7 @@ pub(crate) struct MappedText {
 /// kaynak kümesi bitişi (hariç) tek geçişte hesaplanır — ayrışmış (NFD) Türkçe
 /// harf iki kod noktasıdır (`s` + `U+0327`); taban `map`te durur, birleşen
 /// işaret bitişe eklenir. Küme kuralı **tek** tablodan gelir
-/// (`compose_turkish`), ikinci bir eşleme yoktur (F12-T14ag). Kaynak
+/// (`compose_precomposed`), ikinci bir eşleme yoktur (F12-T14ag). Kaynak
 /// karakterler **bir kez** toplanır — `input.chars().skip(start)` her çıktı
 /// karakteri için çağrılsaydı büyük metinde O(n²) olurdu (4M karakterlik
 /// kütüphane bütçesi testi bunu ölçtü).
@@ -766,7 +766,7 @@ fn mapped_text(input: &str, text: String, map: Vec<usize>) -> MappedText {
             let mark = chars.get(start + 1);
             let mut end = match (base, mark) {
                 (Some(base), Some(mark))
-                    if crate::parsing::compose_turkish(*base, *mark).is_some() =>
+                    if crate::parsing::compose_precomposed(*base, *mark).is_some() =>
                 {
                     start + 2
                 }
@@ -947,9 +947,9 @@ pub(crate) fn invisible_with_map(input: &str) -> MappedText {
     )
 }
 
-/// Yalnız **ayrışmış (NFD) Türkçe harf** birleştirilir (`s` + `U+0327` → `ş`);
-/// görünmez biçim karakterleri yok sayılır, boşluklar teklenir, harfler
-/// korunur (F12-T14af).
+/// Yalnız **ayrışmış (NFD) harf** birleştirilir (`s` + `U+0327` → `ş`,
+/// `e` + `U+0301` → `é`); görünmez biçim karakterleri yok sayılır, boşluklar
+/// teklenir, harfler korunur (F12-T14af; tablo T14aq'da genişledi).
 ///
 /// Bu katman `invisible`dan **sonra** denenir: görünmez farkı yoksa yalnız
 /// yazım biçimi (NFD/NFC) farkı burada kapanır ve `decomposed` etiketiyle
@@ -4344,9 +4344,10 @@ mod tests {
         assert_eq!(order[4].method(), "ligature");
     }
 
-    /// F12-T14af (birim): ayrışmış katman `s` + `U+0327` çiftini **tek** harfe
-    /// birleştirir, konumu tabanın kaynak indeksine eşler; tablo **kapalıdır**
-    /// (`s` + `U+0301` birleşmez) ve görünmez katman bu işi yapmaz.
+    /// F12-T14af/F12-T14aq (birim): ayrışmış katman `s` + `U+0327` çiftini
+    /// **tek** harfe birleştirir, konumu tabanın kaynak indeksine eşler;
+    /// tablo kapalıdır (`e` + `U+0309` hook above gibi karşılıksız işaret
+    /// birleşmez) ve görünmez katman bu işi yapmaz.
     #[test]
     fn decomposed_tier_composes_turkish_letters_and_maps_to_source_indices() {
         let mapped = decomposed_with_map("a s\u{327}  b");
@@ -4362,8 +4363,11 @@ mod tests {
             "bedelşart",
             "ayrışmış katman görünmez karakteri de yok sayar"
         );
-        // Tablo kapalı: akut aksan (`U+0301`) Türkçe harf değildir.
-        assert_eq!(decomposed_with_map("s\u{301}art").text, "s\u{301}art");
+        // F12-T14aq: tablo Türkçe dışı Latin harflerini de birleştirir
+        // (`s` + akut = `ś`); karşılığı olmayan işaret (`U+0309` hook above)
+        // kapalı aile dışındadır.
+        assert_eq!(decomposed_with_map("s\u{301}art").text, "śart");
+        assert_eq!(decomposed_with_map("e\u{309}kle").text, "e\u{309}kle");
         // Aynı taban, farklı işaret → farklı harf (u+diaeresis = ü).
         assert_eq!(decomposed_with_map("hu\u{308}kme").text, "hükme");
         assert_eq!(decomposed_with_map("ho\u{308}kme").text, "hökme");
@@ -5665,15 +5669,17 @@ mod tests {
         );
     }
 
-    /// T14ag'in dürüst sınırları (b) ve (c): küme kuralı `compose_turkish`
-    /// tablosuyla sınırlıydı. Türkçe olmayan aksan (`s` + `U+0301`) ve aynı
-    /// harften sonra gelen **ikinci** birleşen işaret de görsel olarak önceki
-    /// karaktere aittir; kaynak aralığı ikisini de kapsar. Virgül küme
+    /// T14ag'in dürüst sınırları (b) ve (c): küme kuralı `compose_precomposed`
+    /// tablosuyla sınırlıydı. Türkçe olmayan aksan (`s` + `U+0301` = `ś`) ve
+    /// aynı harften sonra gelen **ikinci** birleşen işaret de görsel olarak
+    /// önceki karaktere aittir; kaynak aralığı ikisini de kapsar. Virgül küme
     /// sayılmaz (negatif kontrol), NFC harfte fazladan uzunluk yoktur.
+    /// F12-T14aq notu: aksan artık **harf kimliğidir** — `ś` ayrışmış yazımı
+    /// `s` sorgusuyla eşleşmez; aralık ölçümü birleşik iğneyle yapılır.
     #[test]
     fn combining_marks_outside_the_turkish_table_extend_the_source_span() {
         assert_eq!(
-            locate_in_text("Karar bedels\u{301}", "bedels", SearchMode::Phrase),
+            locate_in_text("Karar bedels\u{301}", "bedelś", SearchMode::Phrase),
             Some((6, 7)),
             "Türkçe olmayan aksan (s + U+0301) aralığa dahil olmalı"
         );
@@ -5690,7 +5696,7 @@ mod tests {
         // Harf katlaması gereken eşleşme (büyük harf) `mapped_span` yolundan
         // geçer; eşleşme metnin ortasında bitse de işaret aralığa girer.
         assert_eq!(
-            locate_in_text("Karar BEDELS\u{301} dedi.", "bedels", SearchMode::Phrase),
+            locate_in_text("Karar BEDELS\u{301} dedi.", "bedelś", SearchMode::Phrase),
             Some((6, 7)),
             "katlanmış eşleşmede sondaki işaret kaçmaz"
         );

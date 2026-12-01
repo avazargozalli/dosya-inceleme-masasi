@@ -1507,8 +1507,8 @@ pub(crate) fn is_invisible_format(ch: char) -> bool {
 
 /// Birleşen (combining) işaretler ve birleşik karşılıkları **tek** yerde
 /// (`dim_evidence`) durur; arama, alıntı katmanları ve `normalize` aynı tabloyu
-/// okur (F12-T14af).
-pub(crate) use dim_evidence::{compose_turkish, is_composable_mark};
+/// okur (F12-T14af; F12-T14aq tabloyu Latin-1 + Latin Extended-A'ya genişletti).
+pub(crate) use dim_evidence::{compose_precomposed, is_composable_mark};
 
 /// Metinde birleştirilebilir işaret var mı? Ön kapı: yoksa ek dizge/tarama
 /// yapılmaz (`may_dehyphenate`/`may_expand_ligature` ile aynı desen).
@@ -1540,7 +1540,7 @@ impl<I: Iterator<Item = (char, usize)>> Iterator for ComposedChars<I> {
     fn next(&mut self) -> Option<(char, usize)> {
         let (ch, index) = self.inner.next()?;
         if let Some(&(next, _)) = self.inner.peek() {
-            if let Some(joined) = compose_turkish(ch, next) {
+            if let Some(joined) = compose_precomposed(ch, next) {
                 self.inner.next();
                 return Some((joined, index));
             }
@@ -1549,9 +1549,10 @@ impl<I: Iterator<Item = (char, usize)>> Iterator for ComposedChars<I> {
     }
 }
 
-/// `text`i birleşik (NFC) Türkçe harflere çevirir; işaret yoksa **ödünç**
-/// verir (normal aramada ek dizge yok).
-pub(crate) fn compose_turkish_owned(text: &str) -> Cow<'_, str> {
+/// `text`i birleşik (NFC) harflere çevirir; işaret yoksa **ödünç**
+/// verir (normal aramada ek dizge yok). Tablo `dim_evidence`de tek yerde
+/// durur (F12-T14aq: Latin-1 + Latin Extended-A).
+pub(crate) fn compose_precomposed_owned(text: &str) -> Cow<'_, str> {
     if !may_compose(text) {
         return Cow::Borrowed(text);
     }
@@ -1559,7 +1560,7 @@ pub(crate) fn compose_turkish_owned(text: &str) -> Cow<'_, str> {
     let mut chars = text.chars().peekable();
     while let Some(ch) = chars.next() {
         if let Some(&next) = chars.peek() {
-            if let Some(joined) = compose_turkish(ch, next) {
+            if let Some(joined) = compose_precomposed(ch, next) {
                 out.push(joined);
                 chars.next();
                 continue;
@@ -1652,7 +1653,7 @@ fn tokens_with(text: &str, fold: bool) -> Vec<String> {
     let prepared = strip_invisible(&prepared);
     // F12-T14af: birleşen işaret (`s` + `U+0327`) belirteci bölmesin ve
     // Türkçe harfin ayrışmış yazımı birleşik yazımla aynı belirteç olsun.
-    let prepared = compose_turkish_owned(&prepared);
+    let prepared = compose_precomposed_owned(&prepared);
     prepared
         .split(|c: char| !c.is_alphanumeric())
         .filter(|part| !part.is_empty())
@@ -2089,7 +2090,7 @@ fn token_equals(text: &str, span: (usize, usize), needle: &str, prefix: bool) ->
     loop {
         let h = hay.next().map(|ch| {
             if let Some(&next) = hay.peek() {
-                if let Some(joined) = compose_turkish(ch, next) {
+                if let Some(joined) = compose_precomposed(ch, next) {
                     hay.next();
                     return joined;
                 }
@@ -6066,6 +6067,68 @@ mod tests {
                 "{}: bidi override yok sayılmamalı",
                 mode.tag()
             );
+        }
+    }
+
+    /// **F12-T14aq — aramada ayrışmış (NFD) Türkçe olmayan Latin harfi.**
+    /// T14af tablosu yalnız Türkçe harflerini birleştiriyordu; kaynak PDF
+    /// `Générale` kelimesini `e` + `U+0301` yazınca `Tam`/`İfade`/`Esnek`
+    /// sorgusu sayfayı **bulamıyordu** (sessiz yanlış negatif). Kural aynı:
+    /// ayrışmış yazım sunum artefaktıdır, aksan ise **harf kimliğidir** —
+    /// düz `e` yazan sorgu aksanlı kelimeyi eşleştirmez.
+    #[test]
+    fn file_search_matches_decomposed_latin_letters_outside_the_turkish_table() {
+        let (db, case_id, version_id) = setup();
+        let decomposed =
+            "Alacaklı Socie\u{301}te\u{301} Ge\u{301}ne\u{301}rale bankasına başvurdu.";
+        let plain = "Alacaklı Société Générale bankasına başvurdu.";
+        store_texts(&db, &case_id, &version_id, &[decomposed, plain]);
+
+        for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
+            let page = search_with(&db, &case_id, "Générale", mode);
+            assert_eq!(
+                page.total,
+                Some(2),
+                "{}: ayrışmış ve birleşik sayfa bulunmalı",
+                mode.tag()
+            );
+            let hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == decomposed)
+                .expect("ayrışmış sayfa");
+            assert_eq!(hit.match_start, Some(19), "{}: konum", mode.tag());
+            assert_eq!(
+                hit.match_length,
+                Some(10),
+                "{}: uzunluk kaynak karakter sayısıdır (işaretler dahil)",
+                mode.tag()
+            );
+            assert!(
+                hit.snippet.contains("Ge\u{301}ne\u{301}rale"),
+                "{}: snippet kaynağı gösterir",
+                mode.tag()
+            );
+            let hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == plain)
+                .expect("birleşik sayfa");
+            assert_eq!(hit.match_start, Some(17), "{}: NFC konum", mode.tag());
+            assert_eq!(hit.match_length, Some(8), "{}: NFC uzunluk", mode.tag());
+        }
+
+        // Negatif: aksansız ve farklı aksanlı sorgu ayrışmış sayfayı eşleştirmez.
+        for query in ["Generale", "Genérale"] {
+            for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
+                let page = search_with(&db, &case_id, query, mode);
+                assert_eq!(
+                    page.total,
+                    Some(0),
+                    "{}: {query:?} aksan farkını kapatmamalı",
+                    mode.tag()
+                );
+            }
         }
     }
 

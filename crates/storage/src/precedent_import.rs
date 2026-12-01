@@ -26,7 +26,7 @@ use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use crate::parsing::{compose_turkish_owned, turkish_lower};
+use crate::parsing::{compose_precomposed_owned, turkish_lower};
 use crate::{now_iso, Database, NewPrecedent, PrecedentVersionRow, StorageError};
 
 /// Künye listesi üst sınırı. Daha büyük dosya bir avukatın elle hazırladığı
@@ -56,14 +56,15 @@ pub struct ManifestRow {
     pub legal_issue: Option<String>,
 }
 
-/// Dosya adı karşılaştırma anahtarı (F12-T07): önce ayrışmış Türkçe harfleri
-/// birleştirir (`İ` = `I` + U+0307, `Ş` = `S` + U+0327), sonra Türkçe küçük
-/// harfe indirir (`İ`→`i`, `I`→`ı`). Tek kaynak: `parsing`
-/// (`compose_turkish_owned` + `turkish_lower`) — ikinci harf tablosu yok.
-/// Türkçe olmayan ayrışmış harf (`é` = `e` + U+0301) birleştirilmez; eşleşmez
-/// (kapalı aile) — sessiz yanlış eşleşme üretilmez.
+/// Dosya adı karşılaştırma anahtarı (F12-T07): önce ayrışmış harfleri
+/// birleştirir (`İ` = `I` + U+0307, `Ş` = `S` + U+0327, `é` = `e` + U+0301),
+/// sonra Türkçe küçük harfe indirir (`İ`→`i`, `I`→`ı`). Tek kaynak: `parsing`
+/// (`compose_precomposed_owned` + `turkish_lower`) — ikinci harf tablosu yok.
+/// F12-T14aq: birleştirme ailesi Latin-1 + Latin Extended-A'dır; macOS/HFS
+/// ayrışmış dosya adı (`cafe\u{0301}.pdf`) birleşik adla eşleşir. Latin
+/// Extended-B ve sonrası birleştirilmez (kapalı aile).
 fn name_key(raw: &str) -> String {
-    turkish_lower(&compose_turkish_owned(raw))
+    turkish_lower(&compose_precomposed_owned(raw))
 }
 
 /// Değer sonu ayırıcıyla bitiyor mu (klasör yolu)? Böyle bir satır hiçbir
@@ -1218,13 +1219,24 @@ mod tests {
         // Ayrışmış küçük harf de aynı anahtara iner.
         let small = "s\u{0327}i\u{0307}s\u{0327}li\u{0307} i\u{0307}htar.pdf";
         assert!(row.matches_name(small));
-        // Türkçe olmayan ayrışmış harf birleştirilmez (kapalı tablo):
-        // `é` = `e` + U+0301 eşleşmez — sessiz yanlış eşleşme yok.
+        // F12-T14aq: Türkçe olmayan ayrışmış Latin harfi de birleştirilir
+        // (Latin-1 + Latin Extended-A): macOS/HFS `cafe\u{0301}.pdf` yazar,
+        // satır `café.pdf` der — aynı dosya adıdır, eşleşir.
         let e_acute = ManifestRow {
             file: "café.pdf".into(),
             ..ManifestRow::default()
         };
-        assert!(!e_acute.matches_name("cafe\u{0301}.pdf"));
+        assert!(
+            e_acute.matches_name("cafe\u{0301}.pdf"),
+            "ayrışmış é birleşik é ile eşleşmeli"
+        );
+        // Latin Extended-B (Romanian `ș` = s + U+0326) kapalı aile dışındadır:
+        // sessiz yanlış eşleşme yok.
+        let s_comma = ManifestRow {
+            file: "șișli.pdf".into(),
+            ..ManifestRow::default()
+        };
+        assert!(!s_comma.matches_name("s\u{326}i\u{326}s\u{326}li.pdf"));
     }
 
     /// Aynı dosya iki kez: `ihtar.pdf` + `İHTAR.pdf` artık **çift kayıt**tır;

@@ -104,17 +104,36 @@ pub fn ligature_expansion(ch: char) -> Option<&'static str> {
 }
 
 /// Birleşen (combining) işaretler: bir **taban** harfin üstüne/altına gelen ve
-/// tek başına harf olmayan işaretler (F12-T14af).
+/// tek başına harf olmayan işaretler (F12-T14af; F12-T14aq genişletti).
 ///
-/// Ayrışmış (NFD) yazımda Türkçe harf iki kod noktasıdır: `ş` = `s` + `U+0327`
-/// (sedil), `ğ` = `g` + `U+0306` (breve), `ö`/`ü` = taban + `U+0308` (iki nokta),
-/// `İ` = `I` + `U+0307` (üst nokta), `â`/`î`/`û` = taban + `U+0302` (şapka).
+/// Ayrışmış (NFD) yazımda harf iki kod noktasıdır: `ş` = `s` + `U+0327`
+/// (sedil), `ğ` = `g` + `U+0306` (breve), `ö`/`ü` = taban + `U+0308` (iki
+/// nokta), `İ` = `I` + `U+0307` (üst nokta), `â`/`î`/`û` = taban + `U+0302`
+/// (şapka), `é` = `e` + `U+0301` (akut), `ñ` = `n` + `U+0303` (tilde).
 /// Kullanıcı tek harf görür; Unicode'da iki kod noktası vardır.
+///
+/// Aile **kapalıdır**: yalnız `compose_precomposed` tablosunda karşılığı olan
+/// işaretler (`U+0300`, `U+0301`, `U+0302`, `U+0303`, `U+0304`, `U+0306`,
+/// `U+0307`, `U+0308`, `U+030A`, `U+030B`, `U+030C`, `U+0327`, `U+0328`).
+/// Başka işaret (hook above, dot below, Greek tonos…) birleştirilmez —
+/// ayrı ürün kararı; tablo kapalı olduğu için burada da açılmaz.
 #[must_use]
 pub fn is_composable_mark(ch: char) -> bool {
     matches!(
         ch,
-        '\u{0327}' | '\u{0306}' | '\u{0308}' | '\u{0307}' | '\u{0302}'
+        '\u{0300}'
+            | '\u{0301}'
+            | '\u{0302}'
+            | '\u{0303}'
+            | '\u{0304}'
+            | '\u{0306}'
+            | '\u{0307}'
+            | '\u{0308}'
+            | '\u{030A}'
+            | '\u{030B}'
+            | '\u{030C}'
+            | '\u{0327}'
+            | '\u{0328}'
     )
 }
 
@@ -154,36 +173,210 @@ pub fn is_combining_mark(ch: char) -> bool {
     )
 }
 
-/// **(taban, birleşen işaret) → birleşik (NFC) Türkçe harf** (F12-T14af).
+/// **(taban, birleşen işaret) → birleşik harf** (kanonik NFC karşılığı) —
+/// **Latin-1 Supplement + Latin Extended-A** (F12-T14aq). T14af tablosu
+/// yalnız Türkçe harfleri biliyordu; artık aynı tablo Avrupa Latin harflerini
+/// de kapsar (`e` + `U+0301` → `é`, `n` + `U+0303` → `ñ`, `s` + `U+0301` → `ś`…).
 ///
-/// Yalnız yukarıdaki beş işaret ve Türkçe harf tabanları eşlenir; tablo
-/// **kapalıdır** — başka bir işaret/harf birleştirilmez (`s` + `U+0301` gibi
-/// aksanlar Türkçe harf değildir). Tek uygulama burada durur: arama
-/// doğrulayıcısı, alıntı katmanları ve `normalize` aynı tabloyu okur.
+/// Tablo **kapalıdır**: Latin Extended-B (Romanian `ș`/`ț`), Latin Extended
+/// Additional (Vietnamese) ve Latin dışı yazı sistemleri birleştirilmez —
+/// ayrı ürün kararı. İki Türkçe **ek** çift kanonik değildir (`i`/`ı` +
+/// `U+0307` → `i`) ve burada bilinçli durur (T14af kuralı).
+///
+/// Tek uygulama burada durur: arama doğrulayıcısı, alıntı katmanları,
+/// konum kümesi ve `normalize` aynı tabloyu okur — ikinci liste yoktur.
 #[must_use]
-pub fn compose_turkish(base: char, mark: char) -> Option<char> {
+pub fn compose_precomposed(base: char, mark: char) -> Option<char> {
     Some(match (base, mark) {
-        ('c', '\u{327}') => 'ç',
-        ('C', '\u{327}') => 'Ç',
-        ('s', '\u{327}') => 'ş',
-        ('S', '\u{327}') => 'Ş',
-        ('g', '\u{0306}') => 'ğ',
-        ('G', '\u{0306}') => 'Ğ',
-        ('o', '\u{0308}') => 'ö',
-        ('O', '\u{0308}') => 'Ö',
-        ('u', '\u{0308}') => 'ü',
-        ('U', '\u{0308}') => 'Ü',
-        ('a', '\u{0302}') => 'â',
-        ('A', '\u{0302}') => 'Â',
-        ('i', '\u{0302}') => 'î',
-        ('I', '\u{0302}') => 'Î',
-        ('u', '\u{0302}') => 'û',
-        ('U', '\u{0302}') => 'Û',
-        // Türkçe `İ` ayrışmış yazımda `I` + üst noktadır; `i` + üst nokta ve
-        // `ı` + üst nokta görsel olarak `i`'dir.
-        ('I', '\u{0307}') => 'İ',
-        ('i', '\u{0307}') => 'i',
-        ('ı', '\u{0307}') => 'i',
+        // grave (mezar) (U+0300)
+        ('A', '\u{300}') => '\u{c0}',
+        ('E', '\u{300}') => '\u{c8}',
+        ('I', '\u{300}') => '\u{cc}',
+        ('O', '\u{300}') => '\u{d2}',
+        ('U', '\u{300}') => '\u{d9}',
+        ('a', '\u{300}') => '\u{e0}',
+        ('e', '\u{300}') => '\u{e8}',
+        ('i', '\u{300}') => '\u{ec}',
+        ('o', '\u{300}') => '\u{f2}',
+        ('u', '\u{300}') => '\u{f9}',
+        //
+        // acute (akut) (U+0301)
+        ('A', '\u{301}') => '\u{c1}',
+        ('C', '\u{301}') => '\u{106}',
+        ('E', '\u{301}') => '\u{c9}',
+        ('I', '\u{301}') => '\u{cd}',
+        ('L', '\u{301}') => '\u{139}',
+        ('N', '\u{301}') => '\u{143}',
+        ('O', '\u{301}') => '\u{d3}',
+        ('R', '\u{301}') => '\u{154}',
+        ('S', '\u{301}') => '\u{15a}',
+        ('U', '\u{301}') => '\u{da}',
+        ('Y', '\u{301}') => '\u{dd}',
+        ('Z', '\u{301}') => '\u{179}',
+        ('a', '\u{301}') => '\u{e1}',
+        ('c', '\u{301}') => '\u{107}',
+        ('e', '\u{301}') => '\u{e9}',
+        ('i', '\u{301}') => '\u{ed}',
+        ('l', '\u{301}') => '\u{13a}',
+        ('n', '\u{301}') => '\u{144}',
+        ('o', '\u{301}') => '\u{f3}',
+        ('r', '\u{301}') => '\u{155}',
+        ('s', '\u{301}') => '\u{15b}',
+        ('u', '\u{301}') => '\u{fa}',
+        ('y', '\u{301}') => '\u{fd}',
+        ('z', '\u{301}') => '\u{17a}',
+        //
+        // circumflex (şapka) (U+0302)
+        ('A', '\u{302}') => '\u{c2}',
+        ('C', '\u{302}') => '\u{108}',
+        ('E', '\u{302}') => '\u{ca}',
+        ('G', '\u{302}') => '\u{11c}',
+        ('H', '\u{302}') => '\u{124}',
+        ('I', '\u{302}') => '\u{ce}',
+        ('J', '\u{302}') => '\u{134}',
+        ('O', '\u{302}') => '\u{d4}',
+        ('S', '\u{302}') => '\u{15c}',
+        ('U', '\u{302}') => '\u{db}',
+        ('W', '\u{302}') => '\u{174}',
+        ('Y', '\u{302}') => '\u{176}',
+        ('a', '\u{302}') => '\u{e2}',
+        ('c', '\u{302}') => '\u{109}',
+        ('e', '\u{302}') => '\u{ea}',
+        ('g', '\u{302}') => '\u{11d}',
+        ('h', '\u{302}') => '\u{125}',
+        ('i', '\u{302}') => '\u{ee}',
+        ('j', '\u{302}') => '\u{135}',
+        ('o', '\u{302}') => '\u{f4}',
+        ('s', '\u{302}') => '\u{15d}',
+        ('u', '\u{302}') => '\u{fb}',
+        ('w', '\u{302}') => '\u{175}',
+        ('y', '\u{302}') => '\u{177}',
+        //
+        // tilde (U+0303)
+        ('A', '\u{303}') => '\u{c3}',
+        ('I', '\u{303}') => '\u{128}',
+        ('N', '\u{303}') => '\u{d1}',
+        ('O', '\u{303}') => '\u{d5}',
+        ('U', '\u{303}') => '\u{168}',
+        ('a', '\u{303}') => '\u{e3}',
+        ('i', '\u{303}') => '\u{129}',
+        ('n', '\u{303}') => '\u{f1}',
+        ('o', '\u{303}') => '\u{f5}',
+        ('u', '\u{303}') => '\u{169}',
+        //
+        // macron (uzun) (U+0304)
+        ('A', '\u{304}') => '\u{100}',
+        ('E', '\u{304}') => '\u{112}',
+        ('I', '\u{304}') => '\u{12a}',
+        ('O', '\u{304}') => '\u{14c}',
+        ('U', '\u{304}') => '\u{16a}',
+        ('a', '\u{304}') => '\u{101}',
+        ('e', '\u{304}') => '\u{113}',
+        ('i', '\u{304}') => '\u{12b}',
+        ('o', '\u{304}') => '\u{14d}',
+        ('u', '\u{304}') => '\u{16b}',
+        //
+        // breve (U+0306)
+        ('A', '\u{306}') => '\u{102}',
+        ('E', '\u{306}') => '\u{114}',
+        ('G', '\u{306}') => '\u{11e}',
+        ('I', '\u{306}') => '\u{12c}',
+        ('O', '\u{306}') => '\u{14e}',
+        ('U', '\u{306}') => '\u{16c}',
+        ('a', '\u{306}') => '\u{103}',
+        ('e', '\u{306}') => '\u{115}',
+        ('g', '\u{306}') => '\u{11f}',
+        ('i', '\u{306}') => '\u{12d}',
+        ('o', '\u{306}') => '\u{14f}',
+        ('u', '\u{306}') => '\u{16d}',
+        //
+        // dot above (üst nokta) (U+0307)
+        ('C', '\u{307}') => '\u{10a}',
+        ('E', '\u{307}') => '\u{116}',
+        ('G', '\u{307}') => '\u{120}',
+        ('I', '\u{307}') => '\u{130}',
+        ('Z', '\u{307}') => '\u{17b}',
+        ('c', '\u{307}') => '\u{10b}',
+        ('e', '\u{307}') => '\u{117}',
+        ('g', '\u{307}') => '\u{121}',
+        ('z', '\u{307}') => '\u{17c}',
+        //
+        // diaeresis (iki nokta) (U+0308)
+        ('A', '\u{308}') => '\u{c4}',
+        ('E', '\u{308}') => '\u{cb}',
+        ('I', '\u{308}') => '\u{cf}',
+        ('O', '\u{308}') => '\u{d6}',
+        ('U', '\u{308}') => '\u{dc}',
+        ('Y', '\u{308}') => '\u{178}',
+        ('a', '\u{308}') => '\u{e4}',
+        ('e', '\u{308}') => '\u{eb}',
+        ('i', '\u{308}') => '\u{ef}',
+        ('o', '\u{308}') => '\u{f6}',
+        ('u', '\u{308}') => '\u{fc}',
+        ('y', '\u{308}') => '\u{ff}',
+        //
+        // ring above (halka) (U+030A)
+        ('A', '\u{30a}') => '\u{c5}',
+        ('U', '\u{30a}') => '\u{16e}',
+        ('a', '\u{30a}') => '\u{e5}',
+        ('u', '\u{30a}') => '\u{16f}',
+        //
+        // double acute (çift akut) (U+030B)
+        ('O', '\u{30b}') => '\u{150}',
+        ('U', '\u{30b}') => '\u{170}',
+        ('o', '\u{30b}') => '\u{151}',
+        ('u', '\u{30b}') => '\u{171}',
+        //
+        // caron (kuşak) (U+030C)
+        ('C', '\u{30c}') => '\u{10c}',
+        ('D', '\u{30c}') => '\u{10e}',
+        ('E', '\u{30c}') => '\u{11a}',
+        ('L', '\u{30c}') => '\u{13d}',
+        ('N', '\u{30c}') => '\u{147}',
+        ('R', '\u{30c}') => '\u{158}',
+        ('S', '\u{30c}') => '\u{160}',
+        ('T', '\u{30c}') => '\u{164}',
+        ('Z', '\u{30c}') => '\u{17d}',
+        ('c', '\u{30c}') => '\u{10d}',
+        ('d', '\u{30c}') => '\u{10f}',
+        ('e', '\u{30c}') => '\u{11b}',
+        ('l', '\u{30c}') => '\u{13e}',
+        ('n', '\u{30c}') => '\u{148}',
+        ('r', '\u{30c}') => '\u{159}',
+        ('s', '\u{30c}') => '\u{161}',
+        ('t', '\u{30c}') => '\u{165}',
+        ('z', '\u{30c}') => '\u{17e}',
+        //
+        // cedilla (sedil) (U+0327)
+        ('C', '\u{327}') => '\u{c7}',
+        ('G', '\u{327}') => '\u{122}',
+        ('K', '\u{327}') => '\u{136}',
+        ('L', '\u{327}') => '\u{13b}',
+        ('N', '\u{327}') => '\u{145}',
+        ('R', '\u{327}') => '\u{156}',
+        ('S', '\u{327}') => '\u{15e}',
+        ('T', '\u{327}') => '\u{162}',
+        ('c', '\u{327}') => '\u{e7}',
+        ('g', '\u{327}') => '\u{123}',
+        ('k', '\u{327}') => '\u{137}',
+        ('l', '\u{327}') => '\u{13c}',
+        ('n', '\u{327}') => '\u{146}',
+        ('r', '\u{327}') => '\u{157}',
+        ('s', '\u{327}') => '\u{15f}',
+        ('t', '\u{327}') => '\u{163}',
+        //
+        // ogonek (U+0328)
+        ('A', '\u{328}') => '\u{104}',
+        ('E', '\u{328}') => '\u{118}',
+        ('I', '\u{328}') => '\u{12e}',
+        ('U', '\u{328}') => '\u{172}',
+        ('a', '\u{328}') => '\u{105}',
+        ('e', '\u{328}') => '\u{119}',
+        ('i', '\u{328}') => '\u{12f}',
+        ('u', '\u{328}') => '\u{173}',
+        // Türkçe ek çiftler (kanonik değil, bilinçli — T14af):
+        ('i', '\u{307}') => 'i',
+        ('\u{131}', '\u{307}') => 'i',
         _ => return None,
     })
 }
@@ -193,18 +386,19 @@ pub fn compose_turkish(base: char, mark: char) -> Option<char> {
 /// Kaynak alıntı gösterimi ham metinden yapılır; bu fonksiyon yalnız
 /// eşleştirme içindir.
 ///
-/// **F12-T14af:** ayrışmış (NFD) Türkçe harf önce birleşik (NFC) karşılığına
-/// çevrilir (`s` + `U+0327` → `ş`); aksi hâlde birleşen işaret sadeleştirmeden
-/// geçmeden kalır ve `ş` yazan sorguyla eşleşmez.
+/// **F12-T14af/F12-T14aq:** ayrışmış (NFD) harf önce birleşik (NFC)
+/// karşılığına çevrilir (`s` + `U+0327` → `ş`, `e` + `U+0301` → `é`); aksi
+/// hâlde birleşen işaret sadeleştirmeden geçmeden kalır ve `ş`/`é` yazan
+/// sorguyla eşleşmez.
 #[must_use]
 pub fn normalize(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut last_space = false;
     let mut chars = input.chars().peekable();
     while let Some(ch) = chars.next() {
-        // Ayrışmış Türkçe harf: taban + birleşen işaret tek harftir.
+        // Ayrışmış harf: taban + birleşen işaret tek harftir.
         let ch = match chars.peek() {
-            Some(&next) => match compose_turkish(ch, next) {
+            Some(&next) => match compose_precomposed(ch, next) {
                 Some(joined) => {
                     chars.next();
                     joined
@@ -364,5 +558,76 @@ mod tests {
         ] {
             assert!(!is_combining_mark(ch), "{ch:?} küme işareti olmamalı");
         }
+    }
+
+    /// F12-T14aq: birleştirme tablosu Latin-1 Supplement + Latin Extended-A
+    /// kanonik çiftlerini kapsar; aile **kapalıdır** — Ext-B (Romanian
+    /// `ș` = `s`+`U+0326`), dot below (`ạ`), hook above ve Latin dışı yazı
+    /// sistemleri birleşmez. Türkçe ek çiftler (kanonik değil) korunur.
+    #[test]
+    fn precomposed_table_covers_european_latin_and_stays_closed() {
+        // Latin-1 Supplement.
+        assert_eq!(compose_precomposed('e', '\u{301}'), Some('é'));
+        assert_eq!(compose_precomposed('E', '\u{301}'), Some('É'));
+        assert_eq!(compose_precomposed('e', '\u{300}'), Some('è'));
+        assert_eq!(compose_precomposed('e', '\u{302}'), Some('ê'));
+        assert_eq!(compose_precomposed('e', '\u{308}'), Some('ë'));
+        assert_eq!(compose_precomposed('n', '\u{303}'), Some('ñ'));
+        assert_eq!(compose_precomposed('o', '\u{308}'), Some('ö'));
+        assert_eq!(compose_precomposed('u', '\u{308}'), Some('ü'));
+        assert_eq!(compose_precomposed('y', '\u{308}'), Some('ÿ'));
+        assert_eq!(compose_precomposed('a', '\u{30a}'), Some('å'));
+        assert_eq!(compose_precomposed('c', '\u{327}'), Some('ç'));
+        // Latin Extended-A.
+        assert_eq!(compose_precomposed('s', '\u{301}'), Some('ś'));
+        assert_eq!(compose_precomposed('z', '\u{30c}'), Some('ž'));
+        assert_eq!(compose_precomposed('a', '\u{304}'), Some('ā'));
+        assert_eq!(compose_precomposed('o', '\u{30b}'), Some('ő'));
+        assert_eq!(compose_precomposed('e', '\u{328}'), Some('ę'));
+        assert_eq!(compose_precomposed('i', '\u{306}'), Some('ĭ'));
+        // Türkçe kanonik ve ek çiftler (T14af kuralı korunur).
+        assert_eq!(compose_precomposed('s', '\u{327}'), Some('ş'));
+        assert_eq!(compose_precomposed('g', '\u{306}'), Some('ğ'));
+        assert_eq!(compose_precomposed('I', '\u{307}'), Some('İ'));
+        assert_eq!(compose_precomposed('i', '\u{307}'), Some('i'));
+        assert_eq!(compose_precomposed('ı', '\u{307}'), Some('i'));
+        // Kapalı aile: karşılığı olmayan işaret/harf birleşmez.
+        assert_eq!(
+            compose_precomposed('s', '\u{326}'),
+            None,
+            "ș Ext-B dışarıda"
+        );
+        assert_eq!(
+            compose_precomposed('a', '\u{323}'),
+            None,
+            "ạ dot below dışarıda"
+        );
+        assert_eq!(
+            compose_precomposed('e', '\u{309}'),
+            None,
+            "hook above dışarıda"
+        );
+        assert_eq!(
+            compose_precomposed('α', '\u{301}'),
+            None,
+            "Latin dışı dışarıda"
+        );
+        assert_eq!(
+            compose_precomposed('q', '\u{301}'),
+            None,
+            "tabloda olmayan taban"
+        );
+        // Kapı ile tablo uyumlu: her tablo işareti `is_composable_mark`ten geçer.
+        for mark in [
+            '\u{300}', '\u{301}', '\u{302}', '\u{303}', '\u{304}', '\u{306}', '\u{307}', '\u{308}',
+            '\u{30a}', '\u{30b}', '\u{30c}', '\u{327}', '\u{328}',
+        ] {
+            assert!(is_composable_mark(mark), "{mark:?} kapıdan geçmeli");
+        }
+        assert!(!is_composable_mark('\u{309}'));
+        assert!(!is_composable_mark('\u{323}'));
+        // `normalize` aynı tabloyu okur: ayrışmış é birleşik é'ye iner.
+        assert_eq!(normalize("cafe\u{301}"), "café");
+        assert_eq!(normalize("s\u{327}eker"), "seker");
     }
 }
