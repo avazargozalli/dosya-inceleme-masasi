@@ -45,6 +45,7 @@
 | F12-T14ah | ✅ | **konum aralığı birleşen işaret ailesinin tamamını kapsar** (T14ag dürüst sınırları (b) ve (c) kapandı): küme kuralı yalnız `compose_turkish` tablosunun **beş** işaretini biliyordu — Türkçe olmayan aksanla (`s`+`U+0301`) ya da aynı harften sonra gelen ikinci işaretle biten eşleşmede kaynak aralığı **1 eksik** çıkıyordu (`bedels` 6 yerine 7 olmalıydı); ayrıca **alıntı** yolunun birebir katmanı uzunluğu `alıntı.chars().count()` diye hesaplıyordu (kuralın **dördüncü kopyası**: `scan_quote_tier` + `scan_page_break_tier`). Yeni `dim_evidence::is_combining_mark` **kapalı blok ailesi** (Latin/Grek/Kiril diyakritikleri, İbrani/Arap/Süryani/Thaana/NKo/Devanagari **Mn** + dört combining bloğu; **Mc** ve biçim karakterleri dışarıda); `MappedText.ends` her birleşen işarette ilerler, `mapped_span` eşleşme metnin ortasında bitse de `max(sonraki başlangıç, küme sonu)` okur ve yeni `extend_over_cluster` birebir katmanlarla (arama + alıntı, tek sayfa + sayfa sınırı) **tek** kuralı paylaşır. Hükümler değişmedi (yalnız uzunluk); NFC harfte fazladan uzunluk yok, virgül/ZWSP kümeye girmez (negatif kontroller). Şema (v68) ve arayüz değişmedi (2026-11-28) |
 | F12-T14ai | ✅ | **kalan iki konum katmanı kaynak aralığından okur** (T14ah sonrası son kopyalar): `locate_in_text_plain`in **boşluk katlama** katmanı uzunluğu katlanmış metinden (`extend_over_cluster(&haystack.text, …)`), **harf katlama** katmanı iğnenin sadeleştirilmiş karakter sayısından alıyordu — kaynakta `\n`+boşluk iki karakter tek boşluğa katlanınca `kira bedelini` eşleşmesi 14 yerine **13** (son harf vurgudan düşüyordu), `I`→`i` katlaması katlanmış boşlukla birleşince 12 yerine **10**, NFD son harfte birleşen işaret aralık dışında kalıyordu. İki katman da artık `mapped_span` okur (`map` başlangıcı + `ends` küme bitişi); kullanılmayan `mapped_start` silindi — konumlayıcıda kaynak dışı uzunluk kopyası kalmadı. Kipler/hükümler değişmedi (yalnız `matchStart`/`matchLength`). Şema (v68) ve arayüz değişmedi (2026-11-28) |
 | F12-T14ao | ✅ | **görünmez satır kırma işareti (ZWSP) kelimeyi birleştirir; konum kaynak aralığını korur**: `U+00AD` yumuşak tire satır sonunda birleşiyordu ama **sıfır genişlikli boşluk** (`U+200B`) kırılma işareti sayılmıyordu — `bedel<ZWSP>\nini` görsel olarak `bedelini` okunur; metin içi alıntı `not_found`, dosya araması (`İfade`/`Esnek`) **0 sonuç** veriyordu. Tire ile satır sonu **arasına**/satır **başına** giren görünmez de birleştirmeyi engelliyordu. Ayrıca `locate_in_text` görünmezleri ön temizlikte sildiği için **yumuşak tire + satır sonunda bile konum (vurgu) üretilmiyordu** (`match_length=None`, ölçüldü). Tek çekirdek: `is_invisible_break_marker` = `U+00AD`\|`U+200B` (ZWNJ/ZWJ/WJ/BOM **değil**), `continuation_after_line_hyphen` görünmezleri atlar, `may_dehyphenate` sınıfı bilir, `strip_invisible_for_location` kırılma işaretlerini korur. `Tam` noktalama/boşluk duyarlılığını korur (yalnız düz yazım); paragraf, ZWNJ ve gerçek tire birleşmez. Şema (v68) ve arayüz değişmedi (2026-12-01) |
+| F12-T14ap | ✅ | **bidi yön işaretleri (LRM/RLM/ALM) görünmez sunum artefaktıdır** (T14ao'da «ayrı ürün kararı» bırakılan aile kapandı): Word/PDF karışık yönlü satırlarda `U+200E` (LRM), `U+200F` (RLM) ve `U+061C` (ALM) bırakır — üçü de harf taşımaz, kullanıcı göremez; alıntı `not_found` (beklenen 0), dosya araması `Tam` kipinde 2 sayfadan **1**'i (sessiz yanlış negatif) veriyordu. Tek yüklem `parsing::is_bidi_direction_mark`; `is_invisible_format` kapsar — arama belirteçleri, alıntı katmanları ve konum temizliği aynı yüklemi okur. Aile **kapalı**: bidi override/embedding (`U+202A–202E`, `U+2066–2069`) **yok sayılmaz** (görsel yeniden sıralama = gizleme aracı; negatif kontrol `U+202E`/`U+2067`). Yön işareti **kırılma noktası değildir** (`is_invisible_break_marker` yalnız `U+00AD`/`U+200B`); tire ile satır sonu arasındaysa birleştirmeyi engellemez. Eşleşme `exact` değil, anchor'a bağlanmaz; konum **kaynak aralığıdır** (alıntı 25 / kaynak 26). Şema (v68) ve arayüz değişmedi (2026-12-01) |
 
 ## F12-T11 — kaynak kullanım koşulu ve korpus dağıtım kapısı
 
@@ -4008,3 +4009,83 @@ yeşil. Yerel tam lib paketi **901 passed · 1 ignored · 0 failed · 869,30 s**
 daraltma, M5 ZWNJ gevşetmesi; her mutantta hedef test(ler) kırmızı, geri yazım
 sha256 `491c0c32…` **birebir**. `clippy -p dim-storage --all-targets -- -D
 warnings` + üç dosyada `rustfmt --check` temiz.
+
+## F12-T14ap — bidi yön işaretleri (LRM/RLM/ALM) görünmez sunum artefaktıdır (2026-12-01)
+
+**Ölçülen kusur (iki yol, aynı sınıf).** Word ve PDF metin katmanı karışık
+yönlü satırlarda **bidi yön işaretleri** bırakır: `U+200E` (LRM, soldan sağa),
+`U+200F` (RLM, sağdan sola) ve `U+061C` (ALM, Arapça harf işareti). Üçü de
+**harf taşımaz**; yalnız görsel yönü bildirir, kullanıcı göremez. T14ac'ın
+görünmez ailesi bu üçünü kapsamıyordu (T14ao'da ölçülüp «ayrı ürün kararı»
+notuyla açık bırakılmıştı):
+
+1. **Metin içi alıntı:** kaynak `… kira bedel<RLM>ini …` yazarken dilekçe
+   `“kira bedelini ödemediğini”` der → `not_found` (kırmızı-önce ölçüldü:
+   `not_found=1`, beklenen 0).
+2. **Dosya araması:** `bedelini` sorgusu aynı sayfayı hiç bulamıyordu —
+   `Tam` kipinde 2 sayfadan **1**'i bulundu (sessiz yanlış negatif).
+
+**Kural (tek yüklem, `parsing`).** `is_bidi_direction_mark` =
+`U+200E` | `U+200F` | `U+061C`; `is_invisible_format` bu aileyi de kapsar —
+arama belirteçleri (`tokens_with`/`fold_ws`), alıntı katmanları
+(`invisible_with_map`) ve konum temizliği (`strip_invisible_for_location`)
+aynı yüklemi okur; ikinci liste yok. Aile **kapalıdır**: bidi
+**override/embedding** denetimleri (`U+202A–202E`, `U+2066–2069`) yok
+sayılmaz — onlar metni görsel olarak **yeniden sıralar** (gizleme/sahteleme
+aracı); sessizce yok saymak kanıt bütünlüğünü zayıflatırdı. Negatif kontrol
+bunu pinler (`U+202E` RLO, `U+2067` RLI): belirteci böler, alıntı `not_found`
+kalır.
+
+Yön işareti **satır kırma noktası değildir** (`is_invisible_break_marker`
+yalnız `U+00AD`/`U+200B`): tek başına satır sonuyla birleştirmez; tire ile
+satır sonu **arasındaysa** birleştirmeyi engellemez (görünmez olduğu için
+atlanır). Eşleşme `exact` sayılmaz, anchor'a bağlanmaz; konum **kaynak
+aralığıdır** (işaret uzunluğa dahil: alıntı 25, kaynak 26).
+
+**Kırmızı-önce (ölçüldü).** Düzeltme öncesi: `fold_ws("bedel<LRM>lini")`
+katlanmadı (`"bedel<LRM>lini"`); dosya araması `Tam` kipinde `Some(1)`
+(beklenen 2); alıntı `not_found=1` (beklenen 0). Düzeltmeden sonra dört hedef
+test yeşil.
+
+**Testler/yerel.** Yeni **3** test + bir negatif test genişletildi:
+`parsing::bidi_direction_marks_are_invisible_presentation_artifacts`
+(üç işaret × `Tam` katlaması + iki kip belirteçleri; negatif: `U+202E`/`U+2067`
+belirteci böler, gerçek boşluk birleşmez; yön işareti satır kırma noktası
+sayılmaz, tire arasındaysa birleştirmeyi engellemez),
+`parsing::file_search_ignores_bidi_direction_marks_inside_words`
+(üç kipte RLM'li + düz sayfa bulunur; konum 12 / kaynak uzunluğu **9**;
+snippet kaynağı gösterir; kopyalanmış yön işaretli sorgu iki yönlü; `U+202E`
+sayfası **hiç** eşleşmez), `intext_quotes::bidi_direction_marks_match_in_the_invisible_tier`
+(üç işaret `invisible` katmanı, `char_start` 7, kaynak aralığı **26**, kaynak
+metin işareti gösterir; `exact` 0),
+`intext_quotes::invisible_tier_does_not_close_real_spaces_or_bidi_override_controls`
+(gerçek boşluk, RLO ve RLI eşleşmez — eski `U+061C` negatif kontrolü bilinçli
+olarak override denetimlerine taşındı). Yerel: `parsing` **71 passed · 1 ignored**,
+`intext_quotes` **118 passed**; tam lib paketi **904 passed · 1 ignored ·
+0 failed · 825,78 s** (`dim-t14ap-libtest-v2.log`, EXIT=0); `clippy -p
+dim-storage --all-targets -- -D warnings` **EXIT=0**; iki manifestte
+`cargo fmt --check` temiz. Mutasyon kapısı (`scratch/dim-t14ap-gate.py`, log
+`dim-t14ap-gate.log`) **5/5 KANIT** — M1 kapı kaldırılır, M2 `U+202E` aileye
+eklenir (gevşetme), M3 `U+2067` eklenir (gevşetme), M4 yön işareti kırılma
+noktası sayılır (gevşetme), M5 aile yalnız `U+200F`ye daraltılır; her mutantta
+hedef test(ler) kırmızı, geri yazım sha256 `c2cbe824…` **birebir**.
+
+**CI (ölçüldü, iş iş).** Kod `0e1a121` (2 dosya, **+186/−7**) → `ci.yml` run
+**`46712727627` 10/10 YEŞİL**: `dim-storage` **902** iki OS'ta
+(`1 ignored`): macos-15 **589,23 s** / ubuntu-latest **1.134,74 s**;
+`arayüz` 67 dosya / **1514** test, paket `index-CmXiKRxt.js 736,70 kB / gzip 195,36 kB` — değişmedi (dilim çekirdek); `masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**, gerçek worker testleri
+5/5; kalan işler yeşil.
+
+**Dürüst sınırlar:** (a) aile **kapalı**: yalnız üç yön işareti; bidi
+override/embedding denetimleri (`U+202A–202E`, `U+2066–2069`) bilinçli olarak
+**yok sayılmaz** (görsel yeniden sıralama = gizleme aracı; ayrı güvenlik
+dilimi); (b) yön işareti satır kırma noktası değildir — satır sonuyla
+birleştirmez (ZWSP'den farkı); (c) eşleşme `exact` sayılmaz ve anchor'a
+bağlanmaz — kaynak gözle doğrulanmalı (T14ad kuralı aynı); (d) `normalized_text`
+sütununun tanımı değişmedi: dilim öncesi satırlarda işaret sütunda kalır ve
+FTS belirteci böler; aday ifadesi bölünmeyi zaten kapsadığı için **yeniden
+ayrıştırma gerekmez** (uçtan uca test üretim normalizasyon yolunu kullanır);
+(e) varyasyon seçicisi (`U+FE0F`), `U+2061` ve Türkçe olmayan NFD harf (`é`)
+**hâlâ eşleşmiyor** — ayrı ürün kararı olarak açık; (f) gerçek Word/PDF
+korpusu ve gerçek Tauri penceresi + görsel QA **insan bekliyor** (dizge
+düzeyinde ölçüldü).
