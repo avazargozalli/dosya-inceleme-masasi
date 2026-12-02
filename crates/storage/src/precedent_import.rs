@@ -323,13 +323,42 @@ fn manifest_error(message: impl Into<String>) -> StorageError {
 /// **etiket**tir, dosya adı gibi kimlik değil — `name_key`nin Türkçe `I`→`ı`
 /// kuralı buraya uygulanmaz. Türkçe `BAŞLIK` bu yüzden `başlik`e iner;
 /// `column_for` iki yazımı da (`ı`/`i`) tanır.
+///
+/// Genişletme 8: başlık bir **etiket**tir; **iç boşluk koşusu** tek boşluğa
+/// katlanır ve **sondaki nokta/iki nokta** atılır. Avukat Excel'de
+/// `ESAS NO.` / `KARAR NO.:` yazar, hücreye Alt+Enter ile satır sonu (ya da
+/// Word'den NBSP) bırakır — bunlar sütunun anlamını değiştirmez, katlanmazsa
+/// liste tümden `E_MANIFEST` ile düşüyordu. Kural **kapalıdır**: yalnız
+/// boşluk koşusu ve `.`/`:` soneki; başka noktalama (`ESAS NO-`) ve
+/// tanınmayan sözcük (`OKUL.`) açık hatadır.
 fn header_key(raw: &str) -> String {
     let lowered = raw
         .trim()
         .trim_start_matches('\u{feff}')
         .trim()
         .to_lowercase();
-    compose_precomposed_owned(&lowered).into_owned()
+    let composed = compose_precomposed_owned(&lowered);
+    let mut key = String::with_capacity(composed.len());
+    let mut pending_space = false;
+    for ch in composed.chars() {
+        if ch.is_whitespace() {
+            pending_space = !key.is_empty();
+            continue;
+        }
+        if pending_space {
+            key.push(' ');
+            pending_space = false;
+        }
+        key.push(ch);
+    }
+    let stripped = key.trim_end_matches(['.', ':']);
+    if stripped.is_empty() {
+        // Yalnız nokta/iki noktadan oluşan başlık sessizce yutulmaz: ham
+        // anahtar döner, `column_for` tanımaz ve açık hata verir.
+        key
+    } else {
+        stripped.to_string()
+    }
 }
 
 /// Ayırıcı seçimi: **başlık kaydında** tırnak dışında görülen aday.
@@ -1209,6 +1238,75 @@ mod tests {
         // Tanınmayan sütun yine açık hata (kapı gevşemedi).
         let unknown = parse_manifest("SIRA;DOSYA;OKUL\n1;karar.pdf;x\n").expect_err("OKUL");
         assert_eq!(unknown.code(), "E_MANIFEST");
+    }
+
+    /// Ölçülen kusur (F12-T06 genişletmesi 8): avukat Excel başlığını
+    /// kısaltmayla ve **sonda nokta/iki nokta** ile yazar
+    /// (`ESAS NO.;KARAR NO.;KARAR TARİHİ:`); hücreye Alt+Enter ile satır
+    /// sonu da koyar (`"ESAS\nNO"`). `header_key` yalnız baş/son boşluğu
+    /// kırpıyordu → başlık tanınmıyor, liste tümden `E_MANIFEST` “bilinmeyen
+    /// sütun” ile düşüyordu. Başlık **etiket**tir: iç boşluk koşusu tek
+    /// boşluğa katlanır, sondaki nokta/iki nokta atılır — sütun kimliği
+    /// değişmez; kapı kapalı kalır (`OKUL.` hâlâ açık hata).
+    #[test]
+    fn manifest_normalizes_header_punctuation_and_inner_whitespace() {
+        let csv = "SIRA;DOSYA;MAHKEME;ESAS NO.;KARAR NO.;KARAR TARİHİ:\n\
+                   1;karar.pdf;Yargıtay;2024/123;2025/456;2025-05-02\n";
+        let manifest = parse_manifest(csv).expect("noktalı kısaltma başlıkları");
+        assert_eq!(manifest.rows.len(), 1);
+        let row = &manifest.rows[0];
+        assert_eq!(row.file, "karar.pdf");
+        assert_eq!(row.court.as_deref(), Some("Yargıtay"));
+        assert_eq!(row.docket_no.as_deref(), Some("2024/123"));
+        assert_eq!(row.decision_no.as_deref(), Some("2025/456"));
+        assert_eq!(row.decision_date.as_deref(), Some("2025-05-02"));
+        assert!(
+            manifest.warnings.iter().any(|w| w.contains("SIRA")),
+            "yok sayılan sütun görünür olmalı: {:?}",
+            manifest.warnings
+        );
+
+        // Hücre içi satır sonu / NBSP / çift boşluk: başlık yine tanınır.
+        let mut folded = String::from("DOSYA;\"ESAS\nNO\";KARAR\u{00a0}NO;KARAR  TARİHİ\n");
+        folded.push_str("karar.pdf;2024/123;2025/456;2025-05-02\n");
+        let manifest = parse_manifest(&folded).expect("iç boşluk katlanır");
+        assert_eq!(manifest.rows[0].docket_no.as_deref(), Some("2024/123"));
+        assert_eq!(manifest.rows[0].decision_no.as_deref(), Some("2025/456"));
+        assert_eq!(
+            manifest.rows[0].decision_date.as_deref(),
+            Some("2025-05-02")
+        );
+
+        // Kapı gevşemedi: tanınmayan başlık (noktalı yazımıyla da) açık hata.
+        for bad in ["OKUL.", "ID.", "NO."] {
+            let csv = format!("DOSYA;{bad}\nkarar.pdf;x\n");
+            assert_eq!(
+                parse_manifest(&csv).expect_err(bad).code(),
+                "E_MANIFEST",
+                "{bad} tanınmamalı"
+            );
+        }
+        // Yalnız nokta/iki nokta atılır — tire atılmaz.
+        assert_eq!(
+            parse_manifest("DOSYA;ESAS NO-\nkarar.pdf;1\n")
+                .expect_err("tire")
+                .code(),
+            "E_MANIFEST"
+        );
+        // Yalnız noktadan oluşan başlık sessizce yutulmaz.
+        assert_eq!(
+            parse_manifest("DOSYA;.\nkarar.pdf;x\n")
+                .expect_err("nokta başlık")
+                .code(),
+            "E_MANIFEST"
+        );
+        // Normalize edilmiş iki başlık aynı sütunu gösterirse çift sütun kapısı.
+        assert_eq!(
+            parse_manifest("DOSYA;ESAS;ESAS.\nkarar.pdf;1;2\n")
+                .expect_err("çift sütun")
+                .code(),
+            "E_MANIFEST"
+        );
     }
 
     /// Ölçülen kusur: Türkçe Excel (liste ayırıcısı `;`) künye listesini
