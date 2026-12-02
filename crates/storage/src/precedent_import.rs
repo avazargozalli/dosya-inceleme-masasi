@@ -484,6 +484,32 @@ fn column_for(header: &str) -> Option<Column> {
     }
 }
 
+/// Künye alanı **olmayan** yardımcı sütunlar (F12-T06 genişletmesi 7).
+///
+/// Avukatın Excel listesi sık sık ilk sütunda sıra numarası taşır
+/// (`SIRA;DOSYA;MAHKEME;…`). Bu sütun hiçbir künye alanına yazılmaz; kapalı
+/// listeden tanınır, **yok sayılır** ve kullanıcıya görünür uyarı bırakır.
+/// Liste **kapalıdır**: burada olmayan başlık (`OKUL`) hâlâ açık
+/// `E_MANIFEST`tir — yanlış yazılmış gerçek bir sütun sessizce düşmesin.
+fn is_auxiliary_header(header: &str) -> bool {
+    matches!(
+        header,
+        "sıra"
+            | "sira"
+            | "sıra no"
+            | "sira no"
+            | "sıra numarası"
+            | "sira numarasi"
+            | "s. no"
+            | "s.no"
+            | "satır"
+            | "satir"
+            | "row"
+            | "index"
+            | "#"
+    )
+}
+
 fn non_empty(value: Option<&String>) -> Option<String> {
     value
         .map(|v| v.trim())
@@ -658,6 +684,8 @@ pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<Manifest, StorageError> {
 
 /// Künye listesini ayrıştırır. `dosya` sütunu zorunludur; bilinmeyen sütun
 /// adı sessizce yok sayılmaz (yanlış başlıkla içe alma fark edilmesin diye).
+/// Yalnız **kapalı** yardımcı sütun listesi (`is_auxiliary_header`; sıra/no)
+/// yok sayılır ve görünür uyarı bırakır.
 pub fn parse_manifest(text: &str) -> Result<Manifest, StorageError> {
     let delimiter = detect_delimiter(text)?;
     let records = parse_records(text, delimiter)?;
@@ -666,9 +694,17 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, StorageError> {
         .next()
         .ok_or_else(|| manifest_error("künye listesi boş"))?;
     let mut columns: Vec<(usize, Column)> = Vec::new();
+    let mut warnings: Vec<String> = Vec::new();
     for (index, raw) in header.iter().enumerate() {
         let key = header_key(raw);
         if key.is_empty() {
+            continue;
+        }
+        if is_auxiliary_header(&key) {
+            warnings.push(format!(
+                "“{}” sütunu künye alanı değil; yok sayıldı",
+                raw.trim()
+            ));
             continue;
         }
         let column = column_for(&key).ok_or_else(|| {
@@ -686,7 +722,6 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, StorageError> {
     }
 
     let mut rows: Vec<ManifestRow> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
     for (offset, record) in iter.enumerate() {
         let line_no = offset + 2;
         let cell = |column: Column| -> Option<&String> {
@@ -1129,6 +1164,51 @@ mod tests {
                 .code(),
             "E_MANIFEST"
         );
+    }
+
+    /// Ölçülen kusur (F12-T06 genişletmesi 7): avukatın Excel listesi sık sık
+    /// ilk sütunda **sıra numarası** taşır (`SIRA;DOSYA;MAHKEME;…`). `sıra`
+    /// bir künye alanı değildir; tanınmayan sütun kapısı listeyi tümden
+    /// `E_MANIFEST` ile düşürüyordu — kullanıcı yalnız gereksiz bir sütun
+    /// yüzünden içe alamıyordu. Yardımcı sütun **kapalı** listeden tanınır ve
+    /// **yok sayılır** (görünür uyarı); tanınmayan başlık (`OKUL`) hâlâ açık
+    /// hatadır — tahmin yok.
+    #[test]
+    fn manifest_ignores_sequence_columns_with_a_warning() {
+        let csv = "SIRA;DOSYA;MAHKEME;ESAS;KARAR TARİHİ\n\
+                   1;karar.pdf;Yargıtay;2024/123;2025-05-02\n\
+                   2;diger.pdf;Danıştay;2024/9;\n";
+        let manifest = parse_manifest(csv).expect("sıra sütunu yok sayılır");
+        assert_eq!(manifest.rows.len(), 2);
+        // Sıra numarası hiçbir alana yazılmaz (dosya adı kirlenmez).
+        assert_eq!(manifest.rows[0].file, "karar.pdf");
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Yargıtay"));
+        assert_eq!(manifest.rows[0].docket_no.as_deref(), Some("2024/123"));
+        assert_eq!(
+            manifest.rows[0].decision_date.as_deref(),
+            Some("2025-05-02")
+        );
+        assert_eq!(manifest.rows[1].file, "diger.pdf");
+        assert!(
+            manifest.warnings.iter().any(|w| w.contains("SIRA")),
+            "yok sayılan sütun görünür olmalı: {:?}",
+            manifest.warnings
+        );
+
+        // Türkçe yazım ve kısaltmalar da kapalı listede.
+        for header in ["Sıra No", "S. No", "Satır"] {
+            let csv = format!("{header};Dosya\n1;karar.pdf\n");
+            let manifest = parse_manifest(&csv).unwrap_or_else(|e| panic!("{header}: {e}"));
+            assert_eq!(manifest.rows[0].file, "karar.pdf");
+        }
+
+        // Çıplak `NO` belirsizdir (sıra mı, karar no mu?): tahmin edilmez.
+        let bare_no = parse_manifest("NO;DOSYA\n1;karar.pdf\n").expect_err("belirsiz NO");
+        assert_eq!(bare_no.code(), "E_MANIFEST");
+
+        // Tanınmayan sütun yine açık hata (kapı gevşemedi).
+        let unknown = parse_manifest("SIRA;DOSYA;OKUL\n1;karar.pdf;x\n").expect_err("OKUL");
+        assert_eq!(unknown.code(), "E_MANIFEST");
     }
 
     /// Ölçülen kusur: Türkçe Excel (liste ayırıcısı `;`) künye listesini
