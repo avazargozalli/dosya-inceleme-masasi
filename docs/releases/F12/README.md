@@ -48,6 +48,7 @@
 | F12-T14ap | ✅ | **bidi yön işaretleri (LRM/RLM/ALM) görünmez sunum artefaktıdır** (T14ao'da «ayrı ürün kararı» bırakılan aile kapandı): Word/PDF karışık yönlü satırlarda `U+200E` (LRM), `U+200F` (RLM) ve `U+061C` (ALM) bırakır — üçü de harf taşımaz, kullanıcı göremez; alıntı `not_found` (beklenen 0), dosya araması `Tam` kipinde 2 sayfadan **1**'i (sessiz yanlış negatif) veriyordu. Tek yüklem `parsing::is_bidi_direction_mark`; `is_invisible_format` kapsar — arama belirteçleri, alıntı katmanları ve konum temizliği aynı yüklemi okur. Aile **kapalı**: bidi override/embedding (`U+202A–202E`, `U+2066–2069`) **yok sayılmaz** (görsel yeniden sıralama = gizleme aracı; negatif kontrol `U+202E`/`U+2067`). Yön işareti **kırılma noktası değildir** (`is_invisible_break_marker` yalnız `U+00AD`/`U+200B`); tire ile satır sonu arasındaysa birleştirmeyi engellemez. Eşleşme `exact` değil, anchor'a bağlanmaz; konum **kaynak aralığıdır** (alıntı 25 / kaynak 26). Şema (v68) ve arayüz değişmedi (2026-12-01) |
 | F12-T14aq | ✅ | **ayrışmış (NFD) Türkçe olmayan Latin harfi arama ve alıntıda birleşir** (T14af/T14ap dürüst sınırı (e) kapandı): kaynak PDF/Word `é`yi `e` + `U+0301` yazar (LaTeX/InDesign çıktısı, macOS pano); alıntı `not_found` (kırmızı-önce: beklenen 0, alınan 1), dosya araması `Tam` kipinde 2 sayfadan **1**'i (sessiz yanlış negatif). Tek tablo `dim_evidence::compose_precomposed` (adı `compose_turkish`ten genişledi) — **Latin-1 Supplement + Latin Extended-A** kanonik çiftleri (Unicode verisinden **161 çift**, **13 işaret**); `is_composable_mark`, `ComposedChars`, `tokens_with`, `mapped_text` ve `normalize` aynı tabloyu okur; Türkçe kanonik + ek çiftler korunur. Aksan **harf kimliğidir**: `cafe` ↛ `café`, `é` ≠ `è` (negatif). Aile **kapalı**: Ext-B (`ș`/`ț`), dot below, hook above, Latin dışı dışarıda. Yan fayda: künye dosya adı eşleşmesi macOS/HFS ayrışmış adı (`cafe<U+0301>.pdf`) birleşik adla eşler (T14af negatifi tersine döndü). Şema (v68) ve arayüz değişmedi (2026-12-01) |
 | F12-T14ar | ✅ | **kompozisyon ailesi Latin Extended-B + Latin Extended Additional'a açılır; kanonik zincir tek harfe iner** (T14aq dürüst sınırı (a) kapandı): T14aq tablosu yalnız Latin-1 + Ext-A'yı kapsıyordu — Romanian `Ștefan` (`s`+`U+0326`) ve Vietnamese `Nguyễn` (`e`+`U+0302`+`U+0303`, **üç kod noktası**) ayrışmış yazımda dosya aramasında 2 sayfadan **1**'ini buluyor (sessiz yanlış negatif), alıntı `not_found` düşüyordu (kırmızı-önce **3 KIRMIZI**). Tablo Unicode verisinden **497 kanonik çift / 25 işaret** (dört Latin bloğu) + 2 bilinçli Türkçe ek çift; kanonik **zincir** dört yolda kurulur (`normalize`, `ComposedChars`, `compose_precomposed_owned`, `token_equals`) — ikinci eşleme yok. Aksan **harf kimliğidir**: `Stefan` ↛ `Ștefan`, `ş` ≠ `ș`, `Nguyen` ↛ `Nguyễn` (negatif). Aile **kapalı**: Ext-C/D/E ve Latin dışı birleşmez; kanonik olmayan işaret sırası tam NFC değildir. Konum kaynak aralığıdır (`ễ` = 3, `ș` = 2). Şema (v68) ve arayüz değişmedi (2026-12-02) |
+| F12-T14as | ✅ | **kanonik işaret sırası (ccc): kanonik olmayan yazım tek harfe iner** (T14ar dürüst sınırı (b): aile içi kanonik sıra kapandı): kaynak PDF/Word işaretleri ters sırada bırakabilir — Vietnamese `phở` = `o`+kanca (`U+0309`)+boynuz (`U+031B`), `ợ` = `o`+alt nokta (`U+0323`)+boynuz; T14ar zinciri yazım sırasına bağlıydı → harf `ỏ`+boynuz kalıyordu (sessiz yanlış negatif). Ardışık işaret koşusu `combining_class` (sedil/ogonek 202, boynuz 216, alt 220, üst 230) ile **kararlı kanonik sıralanır** (eşit ccc'de giriş sırası korunur) ve UAX #15 bloklamasıyla birleştirilir; dört yol aynı çekirdeği okur (`normalize`, `ComposedChars`, `compose_precomposed_owned`, `token_equals`). Aksan kimliği korunur (`ở` ≠ `ợ`); aile kapalı (`U+0305` sıralamaya girmez). Konum kaynak aralığıdır (`ợ`=3, `phở`=5). Şema (v68) ve arayüz değişmedi (2026-12-03) |
 
 ## F12-T11 — kaynak kullanım koşulu ve korpus dağıtım kapısı
 
@@ -4412,3 +4413,61 @@ Unicode 15.1 verisinden üretildi, `python3 unicodedata` sürümüne bağlıdır
 yeniden üretim ve doğrulama betikleri arşivde (`scratch/dim-t14ar-gen.py`,
 `scratch/dim-t14ar-tablecheck.py`); (f) gerçek Excel/Word/PDF korpusu, gerçek
 Tauri penceresi ve görsel QA **insan bekliyor**.
+
+## F12-T14as — kanonik işaret sırası (ccc): kanonik olmayan yazım tek harfe iner (2026-12-03)
+
+**Ölçülen kusur.** T14ar zinciri işaretleri yalnız **yazıldıkları sırayla**
+deniyordu. PDF/Word metin katmanı işaretleri ters sırada bırakabilir:
+Vietnamese `phở`yi `p h o`+`U+0309` (kanca, ccc 230)+`U+031B` (boynuz, ccc 216),
+`ợ`yi `o`+`U+0323` (alt nokta, ccc 220)+`U+031B` yazar; kullanıcı tek harf
+görür. Ölçülen sonuç (kırmızı-önce, `scratch/dim-t14as-red-storage.log`):
+`normalize("pho\u{309}\u{31b}")` = `"phỏ\u{31b}"` (beklenen `phở`); dosya
+araması üç kipte 2 sayfadan **1**'ini buluyordu (`Some(1)` / beklenen
+`Some(2)`); metin içi alıntı `not_found=1` (beklenen 0);
+`decomposed_with_map("Alacaklı o\u{323}\u{31b}")` metni `"Alacaklı ọ"+boynuz`
+(beklenen `ợ`).
+
+**Kural (kapalı aile).** `dim_evidence::combining_class` ailenin 25 işaretinin
+**kanonik sıralama sınıfını** (Unicode 15.1) taşır: sedil/ogonek 202, boynuz
+216, alt işaretler 220, üst işaretler 230; aile dışı `0`. `compose_canonical_run`
+ardışık `is_composable_mark` koşusunu **kararlı** sıralar (eşit ccc'de giriş
+sırası korunur — eşit sınıflı işaretlerin sırası anlamlıdır: `e`+akut+şapka →
+`é`+şapka, `e`+şapka+akut → `ế`) ve UAX #15 **bloklama** kuralıyla birleştirir
+(bir işaret, kendisinden önce gelen ve ccc'si kendisininkinden küçük olmayan
+bir işaret varsa bloklanır: `n`+diaeresis+tilde birleşmez; `z`+sedil+akut →
+`ź`+sedil). Dört yol aynı çekirdeği okur: `normalize`, `ComposedChars`,
+`compose_precomposed_owned`, `token_equals` — ikinci sıralama kodu yok. Aile
+**kapalıdır**: aile dışı işaret (`U+0305` vb.) koşuyu böler, ne sıralanır ne
+birleşir. Aksan **harf kimliği** korunur (`ở` ≠ `ợ`, `o` ↛ `ợ`). Konum kaynak
+aralığıdır (`ợ` = 3, `phở` = 5 kod noktası); eşit ccc'de artık işaret kendi
+kaynak indeksini korur (`map [0,2]`, `ends [3,3]`). Eşleşme `exact` sayılmaz,
+anchor'a bağlanmaz.
+
+**Yerel kanıt.** Kırmızı-önce **4 KIRMIZI** (evidence normalize, arama
+`Some(1)`/`Some(2)`, alıntı `not_found=1`, harita metni) → düzeltmeden sonra
+`dim-evidence` **13/13**, `parsing` **75** (1 ignored), `intext_quotes` **121**,
+`precedents` **71**, `precedent_import` **34/34**; tam lib **916 passed · 1 ignored · 0 failed · 907,58 s (EXIT=0, `dim-t14as-libtest.log`; ağaçta başka ajanın 2 testi → CI 914)**; clippy
+`-p dim-evidence -p dim-storage --all-targets -- -D warnings` **EXIT=0**; dört
+dosyada `rustfmt --edition 2021 --check` temiz. Mutasyon kapısı
+(`scratch/dim-t14as-gate.py`, log `dim-t14as-gate-v2.log`): **9/9 KANIT ·
+0 KANITSIZ · geri yazım sha256 birebir** — M1 kanonik sıralama kalkar, M2 boynuz
+ccc 230 olur, M3 bloklama kalkar, M4 sıralama ters (azalan), M5 aile kapısı
+gevşer (`U+0305` kabul), M6 `normalize` birleştirmez, M7 `ComposedChars`
+birleştirmez (konum yolu), M8 `token_equals` birleşik harfi görmez, M9
+`compose_precomposed_owned` birleştirmez; her mutantta hedef test kırmızı.
+Dürüst ara adım: ilk kapı koşusunda M9 **KANITSIZ** kaldı (hedef arama testi
+bu yolu tek başına kapsamıyordu) → doğrudan birim testi eklendi, kapı **baştan**
+koşuldu; ilk hüküm kanıt sayılmadı.
+
+**CI (ölçüldü, iş iş).** Kod `674b13f`+`a87d54d` (4 dosya, **+400/−71**; fmt düzeltmesi 4/−1) → `ci.yml` run **`46989126870` 10/10 YEŞİL (ölçüldü, iş iş)**: `dim-storage` **914** iki OS'ta (`1 ignored`): macos-15 **737,35 s** / ubuntu-latest **706,59 s** (910 → 914 = bu dilimin 4 testi); `arayüz` 67 dosya / **1514** test, paket `index-CmXiKRxt.js` 736,70 kB / gzip 195,36 kB (değişmedi — dilim çekirdek); `masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**, gerçek worker 5/5; kalan işler yeşil. Dürüst olay: ilk koşu **`46988052809` KIRMIZI** — iki Rust işi de daha test başlamadan `cargo fmt --all -- --check`te düştü (yeni birim testinde tek uzun `assert_eq!` satırı); düzeltme `a87d54d`, yeni koşu 10/10.
+
+**Dürüst sınırlar:** (a) aile **kapalı** — yalnız 25 işaretin ccc'si; aile dışı
+işaret koşuyu böler ve sıralamaya girmez; (b) sıralama **kararlı**dır: eşit
+ccc'li işaretlerin giriş sırası korunur (tam NFC kuralı), ancak tablo dışı
+işaret içeren kümelerde sıra tam NFC olmayabilir; (c) `normalized_text` sütunu
+yeniden üretilmedi — dilim öncesi indekslenmiş satırlarda eski sıra kalır ve
+FTS adayı eşleşmeyebilir; yeniden ayrıştırma ayrı iştir; (d) aksan kimliği
+korunur — aksansız sorgu aksanlıyı bulmaz; (e) eşleşme metin eşleşmesi, anlam
+değil; `exact` sayılmaz, anchor'a bağlanmaz; konum kaynak aralığıdır;
+(f) gerçek Excel/Word/PDF korpusu, gerçek Tauri penceresi ve görsel QA
+**insan bekliyor**.
