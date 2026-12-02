@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır** (2026-12-02) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır**; **başlıkta iç boşluk (Alt+Enter/NBSP) ve sondaki `.`/`:` yazım artefaktıdır: `ESAS NO.` tanınır, `OKUL.` hâlâ açık hata** (2026-12-02) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -4288,6 +4288,62 @@ arşivi yeşil.
 sıra numarası doğrulanmaz (boş, çift ya da atlamalı olabilir); (c) uyarı
 bilgilendirir, içe almayı engellemez; (d) `dosya` sütunu yoksa liste yine
 reddedilir — yardımcı sütun zorunlu sütun yerine geçmez; (e) gerçek Excel
+çıktısı ve gerçek içe alma penceresiyle uçtan uca **denenmedi** — birim
+testleri gerçek dizgelerle, Windows/Excel ve pencere **insan bekliyor**;
+(f) görsel QA **insan bekliyor**.
+
+## F12-T06 genişletmesi 8 — künye başlığı: `ESAS NO.` tanınır, hücre içi boşluk katlanır (2026-12-02)
+
+**Ölçülen kusur.** Avukat Excel başlığını kısaltmayla ve **sonda nokta/iki
+nokta** ile yazar: `SIRA;DOSYA;MAHKEME;ESAS NO.;KARAR NO.;KARAR TARİHİ:`,
+hücreye **Alt+Enter** ile satır sonu ya da Word'den **NBSP** bırakır
+(`"ESAS\nNO"`, `ESAS\u00A0NO`). `header_key` yalnız baş/son boşluğu kırpıyordu;
+`esas no.` tanınmıyor ve liste tümden `E_MANIFEST` — “bilinmeyen sütun “esas
+no.”” ile düşüyordu (kırmızı-önce `scratch/dim-t06g8-red.log`, **1/1 KIRMIZI**,
+`precedent_import.rs:1226`: `Manifest("bilinmeyen sütun “esas no.”…")`). Yani
+kullanıcı yalnız başlıktaki bir nokta yüzünden içe alamıyordu.
+
+**Kural (kapalı).** Başlık bir **etiket**tir; sütun kimliğini sözcük belirler,
+yazım artefaktı belirlemez. `header_key` sırası: BOM/baş-son boşluk kırp →
+Unicode küçük harf → `compose_precomposed_owned` (genişletme 6'nın tek
+tablosu) → **iç boşluk koşusu tek ASCII boşluğa katlanır** (`char::is_whitespace`:
+satır sonu, sekme, ikili boşluk, NBSP) → **sondaki `.`/`:` koşusu atılır**
+(`ESAS NO.` → `esas no`, `KARAR NO.:` → `karar no`). Katlama yalnız **başlığa**
+uygulanır; değer hücreleri olduğu gibi alınır. Kural **kapalıdır** ve kapı
+gevşemedi: yalnız nokta/iki nokta atılır — `ESAS NO-` açık `E_MANIFEST`,
+tanınmayan `OKUL.` açık `E_MANIFEST`, çıplak `NO.` yine **belirsiz** (açık
+hata). Yalnız nokta/iki noktadan oluşan başlık sessizce yutulmaz (boş anahtar
+döner → `E_MANIFEST`); normalize edilmiş iki başlık aynı sütunu gösterirse
+**çift sütun kapısı** yine düşer (`ESAS` + `ESAS.` → “sütun iki kez tanımlı:
+esas”).
+
+**Yerel kanıt.** Kırmızı-önce **1/1 KIRMIZI** (`scratch/dim-t06g8-red.log`);
+düzeltmeden sonra `precedent_import` **34/34** (33 → 34,
+`scratch/dim-t06g8-green.log`); tam lib **910 passed · 1 ignored · 0 failed · 824,10 s** (EXIT=0,
+`scratch/dim-t06g8-libtest.log`); `clippy -p dim-storage --all-targets -- -D
+warnings` **EXIT=0** (`scratch/dim-t06g8-clippy.log`); `rustfmt --edition 2021
+--check` temiz. Mutasyon kapısı (`scratch/dim-t06g8-gate.py`, log
+`scratch/dim-t06g8-gate.log`): taban YEŞİL (17 test), **5/5 KANIT · geri yazım
+sha256 `b9f2b3f6…` birebir** — M1 iç boşluk katlaması kalkar, M2 sondaki
+nokta/iki nokta atılmaz, M3 yalnız nokta başlık sessizce yutulur, M4 her
+sondaki noktalama atılır (gevşetme: `ESAS NO-` kabul edilir), M5 iki nokta üst
+üste atılmaz; her mutantta hedef test kırmızı.
+
+**CI (ölçüldü, iş iş).** Kod `00f4d6a` (1 dosya, **+99/−1**) → `ci.yml` run
+**`46890785877` 10/10 YEŞİL**: `dim-storage` **908** iki OS'ta (`1 ignored`):
+macos-15 **715,55 s** / ubuntu-latest **1.740,35 s** (907 → 908 = bu dilimin 1
+testi; yerel 910 farkı: ağaçtaki başka ajanın commit'siz 2 testi); `arayüz` 67
+dosya / **1514** test, paket `index-CmXiKRxt.js` 736,70 kB / gzip 195,36 kB
+(değişmedi — dilim çekirdek); `masaüstü kabuk` **54 koştu · 0 düştü · 5
+yoksayıldı (kaynak 59)**, gerçek worker 5/5; `windows güvenli depo`, SBOM,
+sözleşmeler, belge worker'ı, sürüm paketi manifesti ve kaynak arşivi yeşil.
+
+**Dürüst sınırlar:** (a) kural **kapalı** — yalnız boşluk koşusu ve `.`/`:`
+soneki; başka noktalama (`ESAS NO-`, `[ESAS]`) ve görünmez biçim karakteri
+(ZWSP) hâlâ tanınmaz; (b) tanınmayan sözcük noktalı yazımıyla da açık hatadır
+(`OKUL.`) — kapı gevşemedi; (c) **değer** hücreleri katlanmaz: `Karar No`
+hücresindeki satır sonu/boşluk olduğu gibi saklanır; (d) `Manifest.hash` ham
+metinden alınır, başlık katlaması hash'i değiştirmez; (e) gerçek Excel/Windows
 çıktısı ve gerçek içe alma penceresiyle uçtan uca **denenmedi** — birim
 testleri gerçek dizgelerle, Windows/Excel ve pencere **insan bekliyor**;
 (f) görsel QA **insan bekliyor**.
