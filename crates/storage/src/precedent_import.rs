@@ -1473,13 +1473,20 @@ mod tests {
             e_acute.matches_name("cafe\u{0301}.pdf"),
             "ayrışmış é birleşik é ile eşleşmeli"
         );
-        // Latin Extended-B (Romanian `ș` = s + U+0326) kapalı aile dışındadır:
-        // sessiz yanlış eşleşme yok.
+        // F12-T14ar: Latin Extended-B (Romanian `ș` = s + U+0326) artık
+        // ailededir: ayrışmış yazım birleşik adla eşleşir.
         let s_comma = ManifestRow {
             file: "șișli.pdf".into(),
             ..ManifestRow::default()
         };
-        assert!(!s_comma.matches_name("s\u{326}i\u{326}s\u{326}li.pdf"));
+        assert!(s_comma.matches_name("s\u{326}is\u{326}li.pdf"));
+        // Latin dışı yazı sistemi hâlâ dışarıda (negatif): ayrışmış Yunan
+        // harfi birleşik ada eşleşmez.
+        let greek = ManifestRow {
+            file: "α.pdf".into(),
+            ..ManifestRow::default()
+        };
+        assert!(!greek.matches_name("α\u{301}.pdf"));
     }
 
     /// Aynı dosya iki kez: `ihtar.pdf` + `İHTAR.pdf` artık **çift kayıt**tır;

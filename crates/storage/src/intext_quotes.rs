@@ -4771,6 +4771,64 @@ mod tests {
         assert_eq!(report.not_found, 1, "é ile è farklı harftir");
     }
 
+    /// **F12-T14ar — alıntıda Latin Extended-B ve Latin Extended Additional
+    /// zinciri.** Kaynak `Nguyễn`ü `e`+`U+0302`+`U+0303` yazar; avukat
+    /// birleşik harfle alıntılar. T14aq ailesi bu blokları kapsamıyordu →
+    /// `not_found`. Zincir tek harfe iner, `decomposed` katmanında kapanır,
+    /// birebir sayılmaz; konum **kaynak** aralığıdır (ễ = 3 kod noktası).
+    #[test]
+    fn decomposed_latin_extended_chains_match_in_their_own_tier() {
+        let db = db();
+        let case_id = new_case(&db, "Ayrışmış zincir");
+        add_document(
+            &db,
+            &case_id,
+            "Karar.pdf",
+            &["Alacaklı S\u{326}tefan ve Nguye\u{302}\u{303}n bankasına başvurdu."],
+        );
+
+        let report = check(&db, &case_id, "“Nguyễn bankasına başvurdu”", None);
+        assert_eq!(report.not_found, 0, "zincir eşleşmeyi engelledi");
+        assert_eq!(report.normalized, 1);
+        assert_eq!(report.exact, 0, "ayrışmış zincir birebir sayılmaz");
+        let position = report.quotes[0].position.as_ref().expect("konum");
+        assert_eq!(position.match_kind, "decomposed");
+        assert_eq!(position.char_start, 20);
+        assert_eq!(position.char_end - position.char_start, 27);
+        assert!(
+            position.source_text.contains("Nguye\u{302}\u{303}n"),
+            "kaynak metin ayrışmış yazımı göstermeli: {}",
+            position.source_text
+        );
+
+        // **Simetri:** ayrışmış alıntı, birleşik (NFC) kaynakta da bulunur.
+        let case_id = new_case(&db, "Ayrışmış zincir alıntı");
+        add_document(
+            &db,
+            &case_id,
+            "NFC.pdf",
+            &["Alacaklı Ștefan ve Nguyễn bankasına başvurdu."],
+        );
+        let report = check(
+            &db,
+            &case_id,
+            "“Nguye\u{302}\u{303}n bankasına başvurdu”",
+            None,
+        );
+        assert_eq!(
+            report.not_found, 0,
+            "ayrışmış alıntı NFC kaynakta bulunmalı"
+        );
+        assert_eq!(report.normalized, 1, "birleşik kaynakta da ayrışmış katman");
+        let position = report.quotes[0].position.as_ref().expect("konum");
+        assert_eq!(position.match_kind, "decomposed");
+        assert_eq!(position.char_end - position.char_start, 25);
+
+        // Negatif: aksan **harf kimliğidir** — aksansız yazım eşleşmez.
+        let report = check(&db, &case_id, "“Nguyen bankasına başvurdu”", None);
+        assert_eq!(report.not_found, 1, "aksansız yazım eşleşmemeli");
+    }
+
     /// Birebir katman değişmedi: iki tarafta da aynı ayrışmış yazım varsa alıntı
     /// bayt bayt eşleşir ve `exact` kalır.
     #[test]

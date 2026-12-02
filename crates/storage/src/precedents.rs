@@ -4364,10 +4364,22 @@ mod tests {
             "ayrışmış katman görünmez karakteri de yok sayar"
         );
         // F12-T14aq: tablo Türkçe dışı Latin harflerini de birleştirir
-        // (`s` + akut = `ś`); karşılığı olmayan işaret (`U+0309` hook above)
-        // kapalı aile dışındadır.
+        // (`s` + akut = `ś`).
         assert_eq!(decomposed_with_map("s\u{301}art").text, "śart");
-        assert_eq!(decomposed_with_map("e\u{309}kle").text, "e\u{309}kle");
+        // F12-T14ar: hook above artık ailede (`e` + `U+0309` = `ẻ`); Latin
+        // Extended-B/Additional ve **zincir** de birleşir — kaynak aralığı
+        // tüm kod noktalarını kapsar (`ễ` = 3, `ș` = 2).
+        assert_eq!(decomposed_with_map("e\u{309}kle").text, "ẻkle");
+        let chained = decomposed_with_map("Nguye\u{302}\u{303}n");
+        assert_eq!(chained.text, "Nguyễn");
+        assert_eq!(chained.map, vec![0, 1, 2, 3, 4, 7]);
+        assert_eq!(chained.ends, vec![1, 2, 3, 4, 7, 8]);
+        let comma = decomposed_with_map("s\u{326}is\u{326}li");
+        assert_eq!(comma.text, "șișli");
+        assert_eq!(comma.map, vec![0, 2, 3, 5, 6]);
+        assert_eq!(comma.ends, vec![2, 3, 5, 6, 7]);
+        // Tabloda olmayan taban birleşmez (aile kapalı).
+        assert_eq!(decomposed_with_map("q\u{301}").text, "q\u{301}");
         // Aynı taban, farklı işaret → farklı harf (u+diaeresis = ü).
         assert_eq!(decomposed_with_map("hu\u{308}kme").text, "hükme");
         assert_eq!(decomposed_with_map("ho\u{308}kme").text, "hökme");

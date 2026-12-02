@@ -1516,12 +1516,13 @@ pub(crate) fn may_compose(text: &str) -> bool {
     text.chars().any(is_composable_mark)
 }
 
-/// `(karakter, kaynak indeksi)` akışında **taban + birleşen işaret** çiftini
-/// tek harfe indirir; kaynak indeksi **tabanın** indeksidir (F12-T14af).
+/// `(karakter, kaynak indeksi)` akışında **taban + birleşen işaret(ler)i**
+/// tek harfe indirir (F12-T14af; zincir F12-T14ar); kaynak indeksi **tabanın**
+/// indeksidir.
 ///
 /// Konum eşlemesi korunur: birleşik harf tabanın indeksini taşır, sonraki
 /// karakterin indeksi işaretten sonra geldiği için raporlanan kaynak aralığı
-/// işareti **kapsar**. Ayırma yoktur (adaptör peekable'dır).
+/// işaretleri **kapsar**. Ayırma yoktur (adaptör peekable'dır).
 pub(crate) struct ComposedChars<I: Iterator<Item = (char, usize)>> {
     inner: std::iter::Peekable<I>,
 }
@@ -1539,31 +1540,40 @@ impl<I: Iterator<Item = (char, usize)>> Iterator for ComposedChars<I> {
 
     fn next(&mut self) -> Option<(char, usize)> {
         let (ch, index) = self.inner.next()?;
-        if let Some(&(next, _)) = self.inner.peek() {
-            if let Some(joined) = compose_precomposed(ch, next) {
-                self.inner.next();
-                return Some((joined, index));
+        let mut current = ch;
+        // Kanonik zincir (`e`+`U+0302`+`U+0301` → `ế`): birleşik harf yeni
+        // taban olur, sonraki işaret onun üstüne biner (F12-T14ar).
+        while let Some(&(next, _)) = self.inner.peek() {
+            match compose_precomposed(current, next) {
+                Some(joined) => {
+                    self.inner.next();
+                    current = joined;
+                }
+                None => break,
             }
         }
-        Some((ch, index))
+        Some((current, index))
     }
 }
 
 /// `text`i birleşik (NFC) harflere çevirir; işaret yoksa **ödünç**
 /// verir (normal aramada ek dizge yok). Tablo `dim_evidence`de tek yerde
-/// durur (F12-T14aq: Latin-1 + Latin Extended-A).
+/// durur (F12-T14aq: Latin-1 + Ext-A; F12-T14ar: Ext-B + Additional ve
+/// kanonik zincir — `e`+`U+0302`+`U+0301` → `ế`).
 pub(crate) fn compose_precomposed_owned(text: &str) -> Cow<'_, str> {
     if !may_compose(text) {
         return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
-    while let Some(ch) = chars.next() {
-        if let Some(&next) = chars.peek() {
-            if let Some(joined) = compose_precomposed(ch, next) {
-                out.push(joined);
-                chars.next();
-                continue;
+    while let Some(mut ch) = chars.next() {
+        while let Some(&next) = chars.peek() {
+            match compose_precomposed(ch, next) {
+                Some(joined) => {
+                    chars.next();
+                    ch = joined;
+                }
+                None => break,
             }
         }
         out.push(ch);
@@ -2082,6 +2092,7 @@ fn token_equals(text: &str, span: (usize, usize), needle: &str, prefix: bool) ->
     // (`bedel\u{200B}lini`); karşılaştırmada yok sayılır.
     // F12-T14af: `s` + `U+0327` gibi ayrışmış Türkçe harf tek harfe çevrilir;
     // iğne belirteçleri `tokens_with`ta zaten birleşiktir.
+    // F12-T14ar: kanonik zincir de tek harfe iner (`e`+`U+0302`+`U+0301`).
     let mut hay = text[span.0..span.1]
         .chars()
         .filter(|ch| !is_invisible_format(*ch))
@@ -2089,10 +2100,14 @@ fn token_equals(text: &str, span: (usize, usize), needle: &str, prefix: bool) ->
     let mut want = needle.chars();
     loop {
         let h = hay.next().map(|ch| {
-            if let Some(&next) = hay.peek() {
-                if let Some(joined) = compose_precomposed(ch, next) {
-                    hay.next();
-                    return joined;
+            let mut ch = ch;
+            while let Some(&next) = hay.peek() {
+                match compose_precomposed(ch, next) {
+                    Some(joined) => {
+                        hay.next();
+                        ch = joined;
+                    }
+                    None => break,
                 }
             }
             ch
@@ -6120,6 +6135,66 @@ mod tests {
 
         // Negatif: aksansız ve farklı aksanlı sorgu ayrışmış sayfayı eşleştirmez.
         for query in ["Generale", "Genérale"] {
+            for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
+                let page = search_with(&db, &case_id, query, mode);
+                assert_eq!(
+                    page.total,
+                    Some(0),
+                    "{}: {query:?} aksan farkını kapatmamalı",
+                    mode.tag()
+                );
+            }
+        }
+    }
+
+    /// **F12-T14ar — aramada Latin Extended-B ve Latin Extended Additional
+    /// ayrışmış yazımı.** Kaynak PDF `Ștefan`ı `S`+`U+0326`, `Nguyễn`ü
+    /// `e`+`U+0302`+`U+0303` (üç kod noktası) yazabilir; sorgu birleşik
+    /// harfle yazılır. T14aq ailesi bu blokları kapsamıyordu → kullanıcı
+    /// göremediği kod noktası farkı yüzünden sessiz **0 sonuç** alıyordu.
+    /// Zincir (taban + iki işaret) tek harfe iner; aksan **harf kimliğidir**
+    /// (`Stefan` ≠ `Ștefan`, `ş` ≠ `ș`), konum kaynak aralığıdır.
+    #[test]
+    fn file_search_matches_decomposed_latin_extended_letters_and_chains() {
+        let (db, case_id, version_id) = setup();
+        let decomposed = "Alacaklı S\u{326}tefan ve Nguye\u{302}\u{303}n bankasına başvurdu.";
+        let plain = "Alacaklı Ștefan ve Nguyễn bankasına başvurdu.";
+        store_texts(&db, &case_id, &version_id, &[decomposed, plain]);
+
+        for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
+            let page = search_with(&db, &case_id, "Ștefan", mode);
+            assert_eq!(page.total, Some(2), "{}: virgül altı", mode.tag());
+            let hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == decomposed)
+                .expect("ayrışmış sayfa");
+            assert_eq!(hit.match_start, Some(9), "{}: konum", mode.tag());
+            assert_eq!(
+                hit.match_length,
+                Some(7),
+                "{}: ș kaynakta iki kod noktasıdır",
+                mode.tag()
+            );
+
+            let page = search_with(&db, &case_id, "Nguyễn", mode);
+            assert_eq!(page.total, Some(2), "{}: zincir", mode.tag());
+            let hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == decomposed)
+                .expect("ayrışmış sayfa");
+            assert_eq!(hit.match_start, Some(20), "{}: ễ konumu", mode.tag());
+            assert_eq!(
+                hit.match_length,
+                Some(8),
+                "{}: ễ üç kod noktasıdır",
+                mode.tag()
+            );
+        }
+
+        // Negatif: aksan harf kimliğidir — aksansız ve sedilli yazım eşleşmez.
+        for query in ["Stefan", "Ştefan", "Nguyen"] {
             for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
                 let page = search_with(&db, &case_id, query, mode);
                 assert_eq!(
