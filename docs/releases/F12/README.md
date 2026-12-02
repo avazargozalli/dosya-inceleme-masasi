@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur** (2026-12-02) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır** (2026-12-02) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -4235,3 +4235,59 @@ kimliği değil (o kural T07'de aynen duruyor); (e) gerçek Excel çıktısı ve
 gerçek içe alma penceresiyle uçtan uca **denenmedi** — birim testleri gerçek
 dizgelerle, Windows/Excel ve pencere **insan bekliyor**; (f) görsel QA
 **insan bekliyor**.
+
+## F12-T06 genişletmesi 7 — künye listesinde yardımcı sütun (`SIRA`) yok sayılır (2026-12-02)
+
+**Ölçülen kusur.** Avukatın Excel listesi sık sık ilk sütunda **sıra numarası**
+taşır: `SIRA;DOSYA;MAHKEME;ESAS;KARAR;TARİH;BAŞLIK;ETİKETLER`. `sıra` bir künye
+alanı değildir; tanınmayan sütun kapısı listeyi tümden `E_MANIFEST` —
+“bilinmeyen sütun “sira”” ile düşürüyordu: kullanıcı yalnız gereksiz bir sütun
+yüzünden içe alamıyordu (kırmızı-önce `scratch/dim-t06g7-red.log`,
+**1/1 KIRMIZI**).
+
+**Kural (kapalı yardımcı liste).** `is_auxiliary_header` yalnız şu başlıkları
+tanır: `sıra`, `sira`, `sıra no`, `sira no`, `sıra numarası`, `sira numarasi`,
+`s. no`, `s.no`, `satır`, `satir`, `row`, `index`, `#`. Karşılaştırma
+`header_key` üzerinden yapılır (genişletme 6'nın Unicode küçük harf +
+`compose_precomposed` katlaması): `SIRA`, `Sıra No` ve ayrışmış yazım da
+tanınır. Sütun **hiçbir alana yazılmaz**; `Manifest.warnings`e görünür uyarı
+düşer (““SIRA” sütunu künye alanı değil; yok sayıldı”) ve rapor
+`manifestWarnings` alanıyla ekranda listelenir. Çıplak `NO` **belirsizdir**
+(sıra mı, karar no mu?) — tahmin edilmez, açık `E_MANIFEST`. Tanınmayan `OKUL`
+hâlâ açık hatadır; `dosya` sütunu yoksa liste yine reddedilir — kapı gevşemedi.
+
+**Devralma (dürüst).** Dilim 03:0x–03:39 koşusunda yazılmış, tam lib testi
+kesilmişti (logda `test result` satırı yok). Kaynak sha256 `ee680d5d…`
+devralınan kapı loguyla **birebir** eşleşti; yine de (a) tam lib paketi yeniden
+koşuldu — **909 passed · 1 ignored · 0 failed · 819,17 s, EXIT=0**
+(`scratch/dim-t06g7-libtest-v2.log`); (b) mutasyon kapısı, betiği bırakılmadığı
+için aynı beş mutantla **yeniden** koşuldu (`scratch/dim-t06g7-gate2.py`, log
+`scratch/dim-t06g7-gate-v2.log`): taban YEŞİL, **5/5 KANIT · geri yazım sha256
+`ee680d5d…` birebir**.
+
+**Yerel kanıt.** Kırmızı-önce **1/1 KIRMIZI**; düzeltmeden sonra
+`precedent_import` **33/33** (32 → 33); `clippy -p dim-storage --all-targets --
+-D warnings` **EXIT=0** (`scratch/dim-t06g7-clippy2.log`); `rustfmt --edition
+2021 --check` temiz. Kapı mutantları: M1 yardımcı liste kalkar (her başlık
+bilinmeyen), M2 ASCII `sira` listeden çıkar (`SIRA` eşleşmez), M3 uyarı kalkar
+(sessiz), M4 her bilinmeyen sütun yok sayılır (`OKUL` kabul — gevşetme), M5
+yardımcı sütun `dosya` sütunu sayılır (kimlik şaşar); her mutantta hedef test
+kırmızı.
+
+**CI (ölçüldü, iş iş).** Kod `6b38959` (1 dosya, **+81/−1**) → `ci.yml` run
+**`46872510731` 10/10 YEŞİL**: `dim-storage` **907** iki OS'ta (`1 ignored`):
+macos-15 **645,36 s** / ubuntu-latest **739,46 s** (906 → 907 = bu dilimin 1
+testi); `arayüz` 67 dosya / **1514** test, paket `index-CmXiKRxt.js` 736,70 kB
+/ gzip 195,36 kB (değişmedi — dilim çekirdek); `masaüstü kabuk` **54 koştu · 0
+düştü · 5 yoksayıldı (kaynak 59)**, gerçek worker testleri 5/5; `windows güvenli
+depo`, SBOM, sözleşmeler, belge worker'ı, sürüm paketi manifesti ve kaynak
+arşivi yeşil.
+
+**Dürüst sınırlar:** (a) yardımcı liste **kapalı** — burada olmayan başlık
+(`NO`, `Sıralama`, `ID`) açık `E_MANIFEST`; (b) sütun **içeriği** hiç okunmaz:
+sıra numarası doğrulanmaz (boş, çift ya da atlamalı olabilir); (c) uyarı
+bilgilendirir, içe almayı engellemez; (d) `dosya` sütunu yoksa liste yine
+reddedilir — yardımcı sütun zorunlu sütun yerine geçmez; (e) gerçek Excel
+çıktısı ve gerçek içe alma penceresiyle uçtan uca **denenmedi** — birim
+testleri gerçek dizgelerle, Windows/Excel ve pencere **insan bekliyor**;
+(f) görsel QA **insan bekliyor**.
