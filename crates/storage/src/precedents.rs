@@ -4389,6 +4389,35 @@ mod tests {
         );
     }
 
+    /// **F12-T14as (birim) — kanonik işaret sırası konum eşlemesiyle.** Kaynak
+    /// işaretleri ters sırada yazsa da (`o`+alt nokta+boynuz) ardışık koşu
+    /// ccc'ye göre dizilir ve tek harfe iner; `map` tabanın kaynak indeksini,
+    /// `ends` kümenin tamamını taşır. Aile dışı işaret sıralamaya girmez.
+    #[test]
+    fn decomposed_map_covers_canonicalized_mark_order() {
+        let mapped = decomposed_with_map("Alacaklı o\u{323}\u{31b}");
+        assert_eq!(mapped.text, "Alacaklı ợ");
+        assert_eq!(mapped.map, vec![0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+        assert_eq!(mapped.ends, vec![1, 2, 3, 4, 5, 6, 7, 8, 9, 12]);
+        // Hook above (230) horn'dan (216) önce yazılmış → kanonik sıra
+        // boynuzu öne alır: `phở` tek harf, kaynak aralığı 5 kod noktası.
+        let pho = decomposed_with_map("pho\u{309}\u{31b}");
+        assert_eq!(pho.text, "phở");
+        assert_eq!(pho.map, vec![0, 1, 2]);
+        assert_eq!(pho.ends, vec![1, 2, 5]);
+        // Eşit ccc sırası korunur: akut+şapka `é`+şapka kalır; artık işaret
+        // (şapka) kaynakta ikinci sırada olduğu için indeksi 2'dir.
+        let equal = decomposed_with_map("e\u{301}\u{302}");
+        assert_eq!(equal.text, "é\u{302}");
+        assert_eq!(equal.map, vec![0, 2]);
+        assert_eq!(equal.ends, vec![3, 3]);
+        // Aile dışı işaret (U+0305) koşuyu böler: sıralama/birleşme yok.
+        assert_eq!(
+            decomposed_with_map("o\u{305}\u{31b}").text,
+            "o\u{305}\u{31b}"
+        );
+    }
+
     /// Üç yol (tek alıntı, metin içi, kütüphane) aynı etiketi verir; bulunan
     /// aralık **kaynak** karakterleridir (görünmez karakter uzunluğa dahil).
     #[test]

@@ -1517,20 +1517,28 @@ pub(crate) fn may_compose(text: &str) -> bool {
 }
 
 /// `(karakter, kaynak indeksi)` akışında **taban + birleşen işaret(ler)i**
-/// tek harfe indirir (F12-T14af; zincir F12-T14ar); kaynak indeksi **tabanın**
-/// indeksidir.
+/// tek harfe indirir (F12-T14af; zincir F12-T14ar; kanonik sıra F12-T14as);
+/// kaynak indeksi **tabanın** indeksidir.
 ///
 /// Konum eşlemesi korunur: birleşik harf tabanın indeksini taşır, sonraki
 /// karakterin indeksi işaretten sonra geldiği için raporlanan kaynak aralığı
-/// işaretleri **kapsar**. Ayırma yoktur (adaptör peekable'dır).
+/// işaretleri **kapsar**. Kural: ardışık `is_composable_mark` koşusu ccc'ye
+/// göre **kararlı** sıralanır ve UAX #15 bloklamasıyla birleştirilir; artık
+/// işaretler kanonik sırayla, **kendi kaynak indeksleriyle** akışa döner.
 pub(crate) struct ComposedChars<I: Iterator<Item = (char, usize)>> {
     inner: std::iter::Peekable<I>,
+    /// Koşudan artan işaretler (kanonik sırada) — sonraki `next` çağrıları.
+    pending: std::collections::VecDeque<(char, usize)>,
+    /// Döngü dışında duran koşu tamponu (işaretsiz metinde ayırma yok).
+    run: Vec<(char, usize)>,
 }
 
 impl<I: Iterator<Item = (char, usize)>> ComposedChars<I> {
     pub(crate) fn new(iter: I) -> Self {
         Self {
             inner: iter.peekable(),
+            pending: std::collections::VecDeque::new(),
+            run: Vec::new(),
         }
     }
 }
@@ -1539,44 +1547,59 @@ impl<I: Iterator<Item = (char, usize)>> Iterator for ComposedChars<I> {
     type Item = (char, usize);
 
     fn next(&mut self) -> Option<(char, usize)> {
-        let (ch, index) = self.inner.next()?;
-        let mut current = ch;
-        // Kanonik zincir (`e`+`U+0302`+`U+0301` → `ế`): birleşik harf yeni
-        // taban olur, sonraki işaret onun üstüne biner (F12-T14ar).
-        while let Some(&(next, _)) = self.inner.peek() {
-            match compose_precomposed(current, next) {
-                Some(joined) => {
-                    self.inner.next();
-                    current = joined;
-                }
-                None => break,
-            }
+        if let Some(item) = self.pending.pop_front() {
+            return Some(item);
         }
-        Some((current, index))
+        let (ch, index) = self.inner.next()?;
+        self.run.clear();
+        while let Some(&(next, _)) = self.inner.peek() {
+            if !is_composable_mark(next) {
+                break;
+            }
+            let item = self.inner.next().expect("peek edilen öğe");
+            self.run.push(item);
+        }
+        if self.run.is_empty() {
+            return Some((ch, index));
+        }
+        // Kanonik zincir (`e`+`U+0302`+`U+0301` → `ế`) + kanonik sıra
+        // (`o`+alt nokta+boynuz → `ợ`): tek çekirdek `dim_evidence`de.
+        let composed = dim_evidence::compose_canonical_run(ch, &mut self.run);
+        for item in self.run.iter().copied() {
+            self.pending.push_back(item);
+        }
+        Some((composed, index))
     }
 }
 
 /// `text`i birleşik (NFC) harflere çevirir; işaret yoksa **ödünç**
 /// verir (normal aramada ek dizge yok). Tablo `dim_evidence`de tek yerde
 /// durur (F12-T14aq: Latin-1 + Ext-A; F12-T14ar: Ext-B + Additional ve
-/// kanonik zincir — `e`+`U+0302`+`U+0301` → `ế`).
+/// kanonik zincir — `e`+`U+0302`+`U+0301` → `ế`; F12-T14as: kanonik işaret
+/// sırası — `o`+alt nokta+boynuz → `ợ`).
 pub(crate) fn compose_precomposed_owned(text: &str) -> Cow<'_, str> {
     if !may_compose(text) {
         return Cow::Borrowed(text);
     }
     let mut out = String::with_capacity(text.len());
     let mut chars = text.chars().peekable();
-    while let Some(mut ch) = chars.next() {
+    let mut run: Vec<char> = Vec::new();
+    while let Some(ch) = chars.next() {
+        run.clear();
         while let Some(&next) = chars.peek() {
-            match compose_precomposed(ch, next) {
-                Some(joined) => {
-                    chars.next();
-                    ch = joined;
-                }
-                None => break,
+            if !is_composable_mark(next) {
+                break;
             }
+            run.push(next);
+            chars.next();
         }
-        out.push(ch);
+        if run.is_empty() {
+            out.push(ch);
+            continue;
+        }
+        let composed = dim_evidence::compose_canonical_text(ch, &mut run);
+        out.push(composed);
+        out.extend(run.iter().copied());
     }
     Cow::Owned(out)
 }
@@ -2093,25 +2116,39 @@ fn token_equals(text: &str, span: (usize, usize), needle: &str, prefix: bool) ->
     // F12-T14af: `s` + `U+0327` gibi ayrışmış Türkçe harf tek harfe çevrilir;
     // iğne belirteçleri `tokens_with`ta zaten birleşiktir.
     // F12-T14ar: kanonik zincir de tek harfe iner (`e`+`U+0302`+`U+0301`).
+    // F12-T14as: ardışık işaret koşusu ccc'ye göre kanonik sıralanır
+    // (`o`+alt nokta+boynuz → `ợ`); artık işaretler sırayla karşılaştırılır.
     let mut hay = text[span.0..span.1]
         .chars()
         .filter(|ch| !is_invisible_format(*ch))
         .peekable();
     let mut want = needle.chars();
+    let mut pending: std::collections::VecDeque<char> = std::collections::VecDeque::new();
+    let mut run: Vec<char> = Vec::new();
     loop {
-        let h = hay.next().map(|ch| {
-            let mut ch = ch;
+        let h = if let Some(ch) = pending.pop_front() {
+            Some(ch)
+        } else if let Some(ch) = hay.next() {
+            run.clear();
             while let Some(&next) = hay.peek() {
-                match compose_precomposed(ch, next) {
-                    Some(joined) => {
-                        hay.next();
-                        ch = joined;
-                    }
-                    None => break,
+                if !is_composable_mark(next) {
+                    break;
                 }
+                run.push(next);
+                hay.next();
             }
-            ch
-        });
+            if run.is_empty() {
+                Some(ch)
+            } else {
+                let composed = dim_evidence::compose_canonical_text(ch, &mut run);
+                for mark in run.iter().copied() {
+                    pending.push_back(mark);
+                }
+                Some(composed)
+            }
+        } else {
+            None
+        };
         match (h, want.next()) {
             (None, None) => return true,
             (Some(h), Some(w)) => {
@@ -6205,6 +6242,71 @@ mod tests {
                 );
             }
         }
+    }
+
+    /// **F12-T14as — aramada kanonik işaret sırası.** Kaynak PDF/Word
+    /// işaretleri **yazıldıkları sırayla** bırakır; Vietnamese `phở`/`ợ`
+    /// ters sırada gelebilir (`o`+kanca+boynuz gibi). T14ar zinciri yalnız
+    /// yazım sırasıyla deniyordu → taban yanlış işaretle birleşip harf
+    /// `ỏ`+boynuz kalıyor, kullanıcı göremediği kod noktası farkı yüzünden
+    /// sessiz **0 sonuç** alıyordu. Kural: ardışık işaret koşusu ccc'ye göre
+    /// kanonik sıralanır (eşit ccc'de giriş sırası korunur); konum kaynak
+    /// aralığıdır (ợ = 3, phở = 5 kod noktası). Aksan harf kimliğidir.
+    #[test]
+    fn file_search_matches_canonicalized_mark_order() {
+        let (db, case_id, version_id) = setup();
+        let decomposed = "Alacaklı o\u{323}\u{31b} ve pho\u{309}\u{31b} için başvurdu.";
+        let plain = "Alacaklı ợ ve phở için başvurdu.";
+        store_texts(&db, &case_id, &version_id, &[decomposed, plain]);
+
+        for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
+            let page = search_with(&db, &case_id, "ợ", mode);
+            assert_eq!(page.total, Some(2), "{}: ợ kanonik sıra", mode.tag());
+            let hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == decomposed)
+                .expect("ayrışmış sayfa");
+            assert_eq!(hit.match_start, Some(9), "{}: ợ konumu", mode.tag());
+            assert_eq!(
+                hit.match_length,
+                Some(3),
+                "{}: ợ kaynakta üç kod noktasıdır (o + iki işaret)",
+                mode.tag()
+            );
+
+            let page = search_with(&db, &case_id, "phở", mode);
+            assert_eq!(page.total, Some(2), "{}: phở kanonik sıra", mode.tag());
+            let hit = page
+                .hits
+                .iter()
+                .find(|hit| hit.raw_text == decomposed)
+                .expect("ayrışmış sayfa");
+            assert_eq!(hit.match_start, Some(16), "{}: phở konumu", mode.tag());
+            assert_eq!(
+                hit.match_length,
+                Some(5),
+                "{}: phở kaynakta beş kod noktasıdır",
+                mode.tag()
+            );
+        }
+
+        // Negatif: aksan harf kimliğidir — alt nokta tek başına boynuzun
+        // yerine geçmez; `ọ` bu metinde hiç yok.
+        for mode in [SearchMode::Exact, SearchMode::Phrase, SearchMode::Flexible] {
+            let page = search_with(&db, &case_id, "ọ", mode);
+            assert_eq!(page.total, Some(0), "{}: ọ ≠ ợ", mode.tag());
+        }
+    }
+
+    /// **F12-T14as — belirteç üreticisi `compose_precomposed_owned`.** Arama
+    /// adayları ve `normalized_text` yolu bu üreticiden geçer; kanonik işaret
+    /// sırası burada da kurulmalı, yoksa aday ile doğrulama ayrışır.
+    #[test]
+    fn composed_owned_text_canonicalizes_mark_order() {
+        assert_eq!(compose_precomposed_owned("pho\u{309}\u{31b}"), "phở");
+        assert_eq!(compose_precomposed_owned("o\u{323}\u{31b}"), "ợ");
+        assert_eq!(compose_precomposed_owned("o\u{305}\u{31b}"), "o\u{305}\u{31b}");
     }
 
     /// F12-T14ac — `Tam` aday ifadesi: görünmez karakter FTS'te belirteci

@@ -4829,6 +4829,52 @@ mod tests {
         assert_eq!(report.not_found, 1, "aksansız yazım eşleşmemeli");
     }
 
+    /// **F12-T14as — alıntıda kanonik işaret sırası.** Kaynak `phở`/`ợ`
+    /// işaretlerini ters sırada yazabilir (`o`+kanca+boynuz, `o`+alt
+    /// nokta+boynuz); avukat birleşik harfle alıntılar. T14ar zinciri yazım
+    /// sırasına bağlıydı → `not_found`. Kanonik sıralama (ccc) tek harfe
+    /// indirir, `decomposed` katmanında kapanır, birebir sayılmaz; konum
+    /// **kaynak** aralığıdır. Aksan kimliği korunur (`ợ` ≠ `ở`).
+    #[test]
+    fn canonical_mark_order_matches_in_decomposed_tier() {
+        let db = db();
+        let case_id = new_case(&db, "Kanonik sıra");
+        add_document(
+            &db,
+            &case_id,
+            "Karar.pdf",
+            &["Alacaklı o\u{323}\u{31b} ve pho\u{309}\u{31b} için başvurdu."],
+        );
+
+        let report = check(&db, &case_id, "“phở için başvurdu”", None);
+        assert_eq!(report.not_found, 0, "kanonik sıra eşleşmeyi engelledi");
+        assert_eq!(report.normalized, 1);
+        assert_eq!(report.exact, 0, "ayrışmış yazım birebir sayılmaz");
+        let position = report.quotes[0].position.as_ref().expect("konum");
+        assert_eq!(position.match_kind, "decomposed");
+        assert_eq!(position.char_start, 16);
+        assert_eq!(
+            position.char_end - position.char_start,
+            19,
+            "phở kaynakta 5 kod noktası, üç kelime toplam 19"
+        );
+
+        // Tek harf: `ợ` de aynı yoldan bulunur.
+        let report = check(&db, &case_id, "“ợ ve phở”", None);
+        assert_eq!(report.not_found, 0);
+        let position = report.quotes[0].position.as_ref().expect("konum");
+        assert_eq!(position.char_start, 9);
+        assert_eq!(
+            position.char_end - position.char_start,
+            12,
+            "ợ(3)+ara(4)+phở(5)"
+        );
+
+        // Negatif: hook above ile dot below farklı harftir — `ở` ≠ `ợ`.
+        let report = check(&db, &case_id, "“phợ için başvurdu”", None);
+        assert_eq!(report.not_found, 1, "aksan kimliği korunmalı");
+    }
+
     /// Birebir katman değişmedi: iki tarafta da aynı ayrışmış yazım varsa alıntı
     /// bayt bayt eşleşir ve `exact` kalır.
     #[test]

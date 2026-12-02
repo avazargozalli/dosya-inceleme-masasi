@@ -759,6 +759,69 @@ pub fn compose_precomposed(base: char, mark: char) -> Option<char> {
     })
 }
 
+/// Kanonik sıralama sınıfı (canonical combining class) — **kapalı aile**
+/// (F12-T14as). NFC kanonik sıralaması ardışık birleşen işaretleri bu sınıfa
+/// göre dizer (küçük önce); **eşit sınıfta giriş sırası korunur** çünkü eşit
+/// sınıflı işaretlerin sırası anlamlıdır (`e`+akut+şapka → `é`+şapka,
+/// `e`+şapka+akut → `ế`). Aile dışı işaret `0` döner ve sıralamaya girmez —
+/// kapı zaten `is_composable_mark`tir, ikinci liste yoktur.
+#[must_use]
+pub fn combining_class(mark: char) -> u8 {
+    match mark {
+        '\u{327}' | '\u{328}' => 202, // cedilla, ogonek
+        '\u{31b}' => 216,             // horn (boynuz)
+        '\u{323}' | '\u{324}' | '\u{325}' | '\u{326}' | '\u{32d}' | '\u{32e}' | '\u{330}'
+        | '\u{331}' => 220, // alt (below) işaretleri
+        '\u{300}' | '\u{301}' | '\u{302}' | '\u{303}' | '\u{304}' | '\u{306}' | '\u{307}'
+        | '\u{308}' | '\u{309}' | '\u{30a}' | '\u{30b}' | '\u{30c}' | '\u{30f}' | '\u{311}' => {
+            230 // üst (above) işaretleri
+        }
+        _ => 0,
+    }
+}
+
+/// `base` + ardışık işaret koşusu → **kanonik sıralı birleşim** (F12-T14as).
+///
+/// `marks` ccc'ye göre **kararlı** sıralanır (eşit ccc'de giriş sırası
+/// korunur) ve UAX #15 bloklama kuralıyla soldan sağa birleştirilir: bir
+/// işaret, kendisinden önce gelen ve ccc'si kendisininkinden **küçük olmayan**
+/// bir işaret varsa bloklanır. Birleşmeyen işaretler `marks` içinde **çıktı
+/// sırasıyla** kalır; `T` işaretin taşıdığı yüktür (kaynak indeksi) — birleşim
+/// yalnız karaktere bakar. Tek uygulama budur: `normalize`, `ComposedChars`,
+/// `compose_precomposed_owned` ve `token_equals` aynı yolu okur.
+pub fn compose_canonical_run<T>(base: char, marks: &mut Vec<(char, T)>) -> char {
+    marks.sort_by_key(|(mark, _)| combining_class(*mark));
+    let mut current = base;
+    let mut index = 0;
+    while index < marks.len() {
+        let class = combining_class(marks[index].0);
+        let blocked = marks[..index]
+            .iter()
+            .any(|(mark, _)| combining_class(*mark) >= class);
+        if !blocked {
+            if let Some(joined) = compose_precomposed(current, marks[index].0) {
+                current = joined;
+                marks.remove(index);
+                continue;
+            }
+        }
+        index += 1;
+    }
+    current
+}
+
+/// `compose_canonical_run`in yalın karakter biçimi (işaret yükü yok):
+/// sıralama ve bloklama aynı çekirdekten gelir, ikinci uygulama yoktur.
+pub fn compose_canonical_text(base: char, marks: &mut Vec<char>) -> char {
+    let mut tagged: Vec<(char, ())> = std::mem::take(marks)
+        .into_iter()
+        .map(|mark| (mark, ()))
+        .collect();
+    let composed = compose_canonical_run(base, &mut tagged);
+    *marks = tagged.into_iter().map(|(mark, ())| mark).collect();
+    composed
+}
+
 /// Metni karşılaştırma için sadeleştirir: Türkçe harfleri ASCII'ye indirger,
 /// şapkalı harfleri sadeleştirir, boşlukları tekler ve **ligatürleri açar**.
 /// Kaynak alıntı gösterimi ham metinden yapılır; bu fonksiyon yalnız
@@ -774,52 +837,66 @@ pub fn normalize(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
     let mut last_space = false;
     let mut chars = input.chars().peekable();
-    while let Some(mut ch) = chars.next() {
-        // Ayrışmış harf: taban + birleşen işaret(ler) tek harftir. Zincir
-        // soldan sağa kurulur; NFD çıktısı kanonik sıralıdır (dürüst sınır:
-        // kanonik olmayan sıra tam NFC değildir).
+    // F12-T14as: üretim tamponları döngü dışında — işaretsiz metinde ek
+    // ayırma yok; koşu yalnız `is_composable_mark` görüldüğünde dolar.
+    let mut run: Vec<char> = Vec::new();
+    let mut produced: Vec<char> = Vec::new();
+    while let Some(ch) = chars.next() {
+        produced.clear();
+        produced.push(ch);
+        run.clear();
         while let Some(&next) = chars.peek() {
-            match compose_precomposed(ch, next) {
-                Some(joined) => {
-                    chars.next();
-                    ch = joined;
-                }
-                None => break,
+            if is_composable_mark(next) {
+                run.push(next);
+                chars.next();
+            } else {
+                break;
             }
         }
-        if let Some(expansion) = ligature_expansion(ch) {
-            for letter in expansion.chars() {
-                out.push(letter);
-            }
-            last_space = false;
-            continue;
+        if !run.is_empty() {
+            // Ayrışmış harf: taban + ardışık işaret koşusu **kanonik sıraya**
+            // dizilir (ccc artan, eşit ccc'de giriş sırası korunur) ve UAX #15
+            // bloklamasıyla birleştirilir; kanonik olmayan yazım da tek harfe
+            // iner (`o`+alt nokta+boynuz → `ợ`). Birleşmeyen işaretler çıktı
+            // sırasıyla kuyruğa eklenir.
+            produced[0] = compose_canonical_text(ch, &mut run);
+            produced.extend(run.iter().copied());
         }
-        let mapped = match ch {
-            'İ' | 'I' => 'i',
-            'ı' => 'i',
-            'Ş' | 'ş' => 's',
-            'Ğ' | 'ğ' => 'g',
-            'Ü' | 'ü' => 'u',
-            'Ö' | 'ö' => 'o',
-            'Ç' | 'ç' => 'c',
-            'Â' | 'â' | 'Î' | 'î' | 'Û' | 'û' => {
-                // Şapkalı harfler sadeleşir; ayrı karakter üretilmez.
-                match ch {
-                    'Â' | 'â' => 'a',
-                    'Î' | 'î' => 'i',
-                    _ => 'u',
+        for ch in produced.drain(..) {
+            if let Some(expansion) = ligature_expansion(ch) {
+                for letter in expansion.chars() {
+                    out.push(letter);
                 }
+                last_space = false;
+                continue;
             }
-            c => c.to_lowercase().next().unwrap_or(c),
-        };
-        if mapped.is_whitespace() {
-            if !last_space && !out.is_empty() {
-                out.push(' ');
+            let mapped = match ch {
+                'İ' | 'I' => 'i',
+                'ı' => 'i',
+                'Ş' | 'ş' => 's',
+                'Ğ' | 'ğ' => 'g',
+                'Ü' | 'ü' => 'u',
+                'Ö' | 'ö' => 'o',
+                'Ç' | 'ç' => 'c',
+                'Â' | 'â' | 'Î' | 'î' | 'Û' | 'û' => {
+                    // Şapkalı harfler sadeleşir; ayrı karakter üretilmez.
+                    match ch {
+                        'Â' | 'â' => 'a',
+                        'Î' | 'î' => 'i',
+                        _ => 'u',
+                    }
+                }
+                c => c.to_lowercase().next().unwrap_or(c),
+            };
+            if mapped.is_whitespace() {
+                if !last_space && !out.is_empty() {
+                    out.push(' ');
+                }
+                last_space = true;
+            } else {
+                out.push(mapped);
+                last_space = false;
             }
-            last_space = true;
-        } else {
-            out.push(mapped);
-            last_space = false;
         }
     }
     out.trim_end().to_string()
@@ -1044,5 +1121,80 @@ mod tests {
             compose_precomposed('s', '\u{326}'),
             compose_precomposed('s', '\u{327}')
         );
+    }
+
+    /// **F12-T14as — kanonik işaret sırası (ccc).** T14ar zinciri işaretleri
+    /// yalnız **yazıldıkları sırayla** deniyordu; kaynak ters sırada yazarsa
+    /// (`o`+alt nokta+boynuz) taban ilk işaretle birleşip yanlış harfte
+    /// kalıyordu (`ọ`+boynuz) — görünmez bir kod noktası farkı. Kural: ardışık
+    /// işaret koşusu **kanonik sıralama sınıfına** (ccc) göre dizilir (küçük
+    /// önce, **eşit ccc'de giriş sırası korunur**) ve UAX #15 bloklama
+    /// kuralıyla birleştirilir; eşit ccc sırası anlamlıdır (akut+şapka ≠
+    /// şapka+akut). Aile kapalıdır: aile dışı işaret ne sıralanır ne birleşir.
+    #[test]
+    fn canonical_mark_order_composes_non_canonical_sequences() {
+        // Vietnamese `phở`: kanca (U+0309, ccc 230) önce, boynuz (U+031B,
+        // ccc 216) sonra yazılmış — kanonik sıra boynuzu öne alır → `ở`.
+        assert_eq!(normalize("pho\u{309}\u{31b}"), "phở");
+        // `ợ`: alt nokta (ccc 220) boynuzdan (216) sonra gelmeli.
+        assert_eq!(normalize("o\u{323}\u{31b}"), "ợ");
+        // `ự` aynı sınıf: `u`+alt nokta+boynuz.
+        assert_eq!(normalize("u\u{323}\u{31b}"), "ự");
+        // Sedil (ccc 202) üst akuttan (230) önce: sedil `s`+sedil'e, sonra
+        // `s`ye katlanır; akut artık işareti kalır (tam NFC sırası).
+        assert_eq!(normalize("s\u{301}\u{327}"), "s\u{301}");
+        // Eşit ccc sırası **korunur** — anlamlıdır, sıralama onu değiştirmez.
+        assert_eq!(normalize("e\u{301}\u{302}"), "é\u{302}");
+        assert_eq!(normalize("e\u{302}\u{301}"), "ế");
+        assert_ne!(normalize("e\u{301}\u{302}"), normalize("e\u{302}\u{301}"));
+        // Aile kapalı: aile dışı işaret (U+0305, ccc 230) sıralamaya girmez,
+        // sonraki boynuzu da kendine bağlayıp yutmaz.
+        assert_eq!(normalize("o\u{305}\u{31b}"), "o\u{305}\u{31b}");
+        // UAX #15 bloklama: eşit ccc'li artık işaret sonrakini bloklar
+        // (`n`+diaeresis+tilde birleşmez — tam NFC), ama daha **küçük** ccc'li
+        // artık bloklamaz (`z`+sedil+akut → `ź`+sedil).
+        assert_eq!(normalize("n\u{308}\u{303}"), "n\u{308}\u{303}");
+        assert_eq!(normalize("z\u{327}\u{301}"), "ź\u{327}");
+        // Aksan harf kimliği korunur: `ở` ile `ợ` farklı harftir.
+        assert_ne!(normalize("o\u{309}\u{31b}"), normalize("o\u{323}\u{31b}"));
+    }
+
+    /// ccc tablosu **kapalı aile**dir ve Unicode 15.1 değerleriyle birebirdir:
+    /// sedil/ogonek 202, boynuz 216, alt işaretler 220, üst işaretler 230.
+    #[test]
+    fn combining_class_table_matches_unicode_for_the_closed_family() {
+        for (mark, class) in [
+            ('\u{327}', 202u8),
+            ('\u{328}', 202),
+            ('\u{31b}', 216),
+            ('\u{323}', 220),
+            ('\u{324}', 220),
+            ('\u{325}', 220),
+            ('\u{326}', 220),
+            ('\u{32d}', 220),
+            ('\u{32e}', 220),
+            ('\u{330}', 220),
+            ('\u{331}', 220),
+            ('\u{300}', 230),
+            ('\u{301}', 230),
+            ('\u{302}', 230),
+            ('\u{303}', 230),
+            ('\u{304}', 230),
+            ('\u{306}', 230),
+            ('\u{307}', 230),
+            ('\u{308}', 230),
+            ('\u{309}', 230),
+            ('\u{30a}', 230),
+            ('\u{30b}', 230),
+            ('\u{30c}', 230),
+            ('\u{30f}', 230),
+            ('\u{311}', 230),
+        ] {
+            assert_eq!(combining_class(mark), class, "{mark:?} ccc");
+        }
+        // Aile dışı: sınıf yok (0) — sıralamaya girmez.
+        assert_eq!(combining_class('a'), 0);
+        assert_eq!(combining_class('\u{305}'), 0);
+        assert_eq!(combining_class('\u{1dc0}'), 0);
     }
 }
