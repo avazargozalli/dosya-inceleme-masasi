@@ -6306,7 +6306,10 @@ mod tests {
     fn composed_owned_text_canonicalizes_mark_order() {
         assert_eq!(compose_precomposed_owned("pho\u{309}\u{31b}"), "phở");
         assert_eq!(compose_precomposed_owned("o\u{323}\u{31b}"), "ợ");
-        assert_eq!(compose_precomposed_owned("o\u{305}\u{31b}"), "o\u{305}\u{31b}");
+        assert_eq!(
+            compose_precomposed_owned("o\u{305}\u{31b}"),
+            "o\u{305}\u{31b}"
+        );
     }
 
     /// F12-T14ac — `Tam` aday ifadesi: görünmez karakter FTS'te belirteci
