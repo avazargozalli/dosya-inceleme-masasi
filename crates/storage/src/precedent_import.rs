@@ -379,7 +379,7 @@ fn detect_delimiter(text: &str) -> Result<char, StorageError> {
                     in_quotes = !in_quotes;
                 }
             }
-            '\n' if !in_quotes => break,
+            '\n' | '\r' if !in_quotes => break,
             _ if !in_quotes && CANDIDATES.contains(&ch) && !seen.contains(&ch) => {
                 seen.push(ch);
             }
@@ -444,8 +444,13 @@ fn parse_records(text: &str, delimiter: char) -> Result<Vec<Vec<String>>, Storag
                 record.push(std::mem::take(&mut field));
                 quoted_field = false;
             }
-            '\r' if !in_quotes => {}
-            '\n' if !in_quotes => {
+            // Satır sonu: LF, CRLF ve **yalnız CR** (klasik Mac / Excel for
+            // Mac "CSV (Macintosh)", F12-T06 genişletmesi 9). CRLF tek satır
+            // sonudur; tırnak içindeki CR alan içeriğidir (aşağıdaki `_`).
+            '\n' | '\r' if !in_quotes => {
+                if ch == '\r' && chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
                 record.push(std::mem::take(&mut field));
                 quoted_field = false;
                 let blank = record.len() == 1 && record[0].trim().is_empty();
@@ -1306,6 +1311,59 @@ mod tests {
                 .expect_err("çift sütun")
                 .code(),
             "E_MANIFEST"
+        );
+    }
+
+    /// Ölçülen kusur (F12-T06 genişletmesi 9): Excel for Mac'in "CSV
+    /// (Macintosh)" çıktısı ve bazı hukuk yazılımları satırları **yalnız
+    /// `\r` (CR)** ile bitirir. Ayrıştırıcı `\r`yi yalnız CRLF'in yarısı
+    /// sanıp dışarıda atıyor, satır sonu saymıyordu → tüm liste tek kayıt
+    /// oluyor, başlık tanınmıyor ve içe alma `E_MANIFEST` "bilinmeyen
+    /// sütun" ile düşüyordu. Tek başına CR de satır sonudur; CRLF **tek**
+    /// satır sonu sayılmaya devam eder ve tırnak içindeki CR alan
+    /// içeriğidir (kaydı bölmez).
+    #[test]
+    fn manifest_accepts_classic_mac_cr_line_endings() {
+        let csv = "DOSYA;MAHKEME;ESAS NO;KARAR TARİHİ;BAŞLIK\r\
+                   karar.pdf;Yargıtay;2024/123;2025-05-02;\"Kira, temerrüt\"\r\
+                   diger.pdf;Danıştay;2024/9;2025-06-03;İhtar, ek not\r";
+        let manifest = parse_manifest(csv).expect("CR satır sonlu liste");
+        assert_eq!(manifest.rows.len(), 2);
+        assert_eq!(manifest.rows[0].file, "karar.pdf");
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Yargıtay"));
+        assert_eq!(manifest.rows[0].docket_no.as_deref(), Some("2024/123"));
+        // Gövdedeki virgül (tırnaklı ya da düz) ayırıcı seçimini
+        // bulandırmaz: ayırıcı yalnız başlık kaydından okunur.
+        assert_eq!(manifest.rows[0].title.as_deref(), Some("Kira, temerrüt"));
+        assert_eq!(manifest.rows[1].title.as_deref(), Some("İhtar, ek not"));
+        assert_eq!(
+            manifest.rows[1].decision_date.as_deref(),
+            Some("2025-06-03")
+        );
+
+        // CRLF tek satır sonudur; boş kayıt/uyarı üretmez.
+        let crlf = "DOSYA;MAHKEME\r\nkarar.pdf;Yargıtay\r\n";
+        let manifest = parse_manifest(crlf).expect("CRLF liste");
+        assert_eq!(manifest.rows.len(), 1);
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Yargıtay"));
+        assert!(
+            manifest.warnings.is_empty(),
+            "CRLF boş kayıt üretmemeli: {:?}",
+            manifest.warnings
+        );
+
+        // Tırnak içindeki CR alan içeriğidir: kayıt bölünmez.
+        let quoted = "DOSYA;BAŞLIK\r\"karar.pdf\";\"Kira\rbedeli\"\r";
+        let manifest = parse_manifest(quoted).expect("tırnak içi CR");
+        assert_eq!(manifest.rows.len(), 1);
+        assert_eq!(manifest.rows[0].title.as_deref(), Some("Kira\rbedeli"));
+
+        // Kapanmamış tırnak hatası CR'li dosyada da doğru satırı gösterir.
+        let broken = "DOSYA;BAŞLIK\rkarar.pdf;\"açık\r";
+        let err = parse_manifest(broken).expect_err("kapanmamış tırnak");
+        assert!(
+            err.to_string().contains("2. satırda"),
+            "satır numarası CR ile ilerlemeli: {err}"
         );
     }
 
