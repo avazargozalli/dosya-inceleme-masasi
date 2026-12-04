@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır**; **başlıkta iç boşluk (Alt+Enter/NBSP) ve sondaki `.`/`:` yazım artefaktıdır: `ESAS NO.` tanınır, `OKUL.` hâlâ açık hata** (2026-12-02) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır**; **başlıkta iç boşluk (Alt+Enter/NBSP) ve sondaki `.`/`:` yazım artefaktıdır: `ESAS NO.` tanınır, `OKUL.` hâlâ açık hata**; **klasik Mac CSV'nin yalnız `\r` (CR) satır sonu kabul edilir — liste tek kayda düşmez, tırnak içi CR alan içeriğidir** (2026-12-03) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -4470,4 +4470,48 @@ FTS adayı eşleşmeyebilir; yeniden ayrıştırma ayrı iştir; (d) aksan kimli
 korunur — aksansız sorgu aksanlıyı bulmaz; (e) eşleşme metin eşleşmesi, anlam
 değil; `exact` sayılmaz, anchor'a bağlanmaz; konum kaynak aralığıdır;
 (f) gerçek Excel/Word/PDF korpusu, gerçek Tauri penceresi ve görsel QA
+**insan bekliyor**.
+
+## F12-T06 genişletmesi 9 — künye listesi: klasik Mac `CR` satır sonu (2026-12-03)
+
+**Ölçülen kusur.** Excel for Mac'in **"CSV (Macintosh)"** çıktısı (ve bazı
+hukuk yazılımları) satırları **yalnız `\r` (CR)** ile bitirir. Ayrıştırıcı
+dışarıdaki `\r`yi yalnız CRLF'in yarısı sanıp atıyor, **satır sonu
+saymıyordu**: tüm dosya tek kayıt oluyor, başlık son satırın değeriyle
+birleşiyor ve içe alma `E_MANIFEST` — “bilinmeyen sütun “karar
+tarihikarar.pdf”” ile düşüyordu (kırmızı-önce `scratch/dim-t14at-red.log`,
+**1/1 KIRMIZI**). Kullanıcı listeyi Excel'de kaydettiği hâlde içe alamıyordu.
+
+**Kural (kapalı).** Dışarıdaki **LF, CRLF ve yalnız CR** satır sonudur; CRLF
+**tek** satır sonu sayılır (LF tüketilir), satır numarası her satır sonunda
+bir artar. **Tırnak içindeki CR alan içeriğidir** — kaydı bölmez (alan içi
+satır sonu kuralı aynen). Ayırıcı seçimi (`detect_delimiter`) artık CR'de de
+başlık kaydını bitirir: gövdedeki virgül/sekme (tırnaklı ya da düz) başlık
+taramasına girmez; karışık ayırıcı hatası yalnız **başlıkta** iki aday
+görülürse düşer. Bunun dışında hiçbir şey değişmedi: kaçırılmış tırnak, alan
+içi LF, boş satır atlama, BOM, cp1254 çözümü ve `Manifest.hash` (ham metin)
+aynı.
+
+**Yerel kanıt.** Kırmızı-önce **1/1 KIRMIZI** (`scratch/dim-t14at-red.log`);
+düzeltmeden sonra `precedent_import` **35/35** (34 → 35,
+`scratch/dim-t14at-green.log`); tam lib **917 passed · 1 ignored · 0 failed · 805,47 s (EXIT=0, `scratch/dim-t14at-libtest.log`; ağaçta başka ajanın 2 testi → CI 915)**; `clippy -p dim-storage
+--all-targets -- -D warnings` **EXIT=0**; `cargo fmt --all -- --check`
+temiz. Mutasyon kapısı (`scratch/dim-t14at-gate.py`, log
+`scratch/dim-t14at-gate.log`): taban YEŞİL, **5/5 KANIT · geri yazım sha256
+birebir** — M1 CR satır sonu sayılmaz (eski atma), M2 ayırıcı taraması CR'de
+durmaz (gövde virgülü karışık ayırıcı sanılır), M3 tırnak içindeki CR kaydı
+böler, M4 satır numarası CR'de ilerlemez, M5 son alan satır sonunda
+boşaltılmaz (değerler sonraki kayda taşar); her mutantta hedef test kırmızı.
+
+**CI (ölçüldü, iş iş).** `ci.yml` run **`47135168598` 10/10 YEŞİL (ölçüldü, iş iş)**: `dim-storage` **915** iki OS'ta (`1 ignored`): macos-15 **632,75 s** / ubuntu-latest **1.732,70 s** (914 → 915 = bu dilimin 1 testi); `arayüz` 67 dosya / **1514** test, paket `index-CmXiKRxt.js` 736,70 kB / gzip 195,36 kB (değişmedi — dilim çekirdek); `masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**, gerçek worker 5/5; `windows güvenli depo` **30 passed**; SBOM, sözleşmeler, belge worker'ı, sürüm paketi manifesti ve kaynak arşivi yeşil.
+
+**Dürüst sınırlar:** (a) satır sonu ailesi **kapalı** — LF, CRLF, CR;
+`U+2028`/`U+2029` (LS/PS) satır sonu sayılmaz; (b) CR tanıma **kayıt
+düzeyindedir**, dosyanın tamamı aynı stilde olmak zorunda değildir (karışık
+LF/CR dosyası her ikisini de kabul eder; gerçek CSV'de beklenmez);
+(c) tırnak içi CRLF alan içeriğinde `\r\n` olarak **korunur** (kırpılmaz,
+dönüştürülmez); (d) `Manifest.hash` ham metinden alınır, satır sonu
+normalizasyonu hash'i değiştirmez; (e) gerçek Excel for Mac çıktısı ve
+gerçek içe alma penceresiyle uçtan uca **denenmedi** — birim testleri gerçek
+dizgelerle, Excel for Mac ve pencere **insan bekliyor**; (f) görsel QA
 **insan bekliyor**.
