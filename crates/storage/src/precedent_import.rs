@@ -22,6 +22,8 @@
 //!   ayrılmış olabilir; kodlama UTF-8 ya da Windows-1254'tür (Excel'in
 //!   Türkçe Windows'taki "CSV" varsayılanı).
 
+use std::borrow::Cow;
+
 use rusqlite::OptionalExtension;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -359,6 +361,69 @@ fn header_key(raw: &str) -> String {
     } else {
         stripped.to_string()
     }
+}
+
+/// Ayırıcının insan okunur adı (uyarı ve hata metinleri için).
+fn delimiter_name(delimiter: char) -> &'static str {
+    match delimiter {
+        ';' => "noktalı virgül",
+        ',' => "virgül",
+        '\t' => "sekme",
+        _ => "bilinmeyen",
+    }
+}
+
+/// Excel/LibreOffice'in **`sep=` sihirli satırı** (F12-T06 genişletmesi 11).
+///
+/// CSV'yi kaydeden araç ayırıcıyı bildirmek için ilk satıra `sep=;` (ya da
+/// `sep=,`, `sep=<sekme>`) yazar. Satır **veri değildir**; ayrıştırıcı onu
+/// başlık sanınca liste tümden `E_MANIFEST` “bilinmeyen sütun “sep=”” ile
+/// düşüyordu — avukatın Excel'den kaydettiği liste hiç kullanılamıyordu.
+///
+/// Kural **kapalıdır**: yönerge yalnızca **ilk satırdır** (başındaki BOM ve
+/// boşluklar kırpılır; `sep=` büyük/küçük harf duyarsızdır) ve yalnız üç
+/// bilinen ayırıcıyı bildirebilir. Başka ayırıcı sessizce yorumlanmaz —
+/// açık hatadır; böylece desteklenmeyen bir yönerge, veri sanılıp yanlış
+/// ayrıştırılmaz. Yönerge ayırıcıyı **belirler**: başlıktan sezgiye dönülmez;
+/// yönerge içerikle çelişirse açık `E_MANIFEST` döner (tahmin yok).
+///
+/// Dönüş: ayırıcı + gövdenin başladığı bayt konumu (yönerge satırı ve satır
+/// sonu atlanır). Satır sonu `\r\n`, `\n` veya yalnız `\r` olabilir.
+fn separator_directive(text: &str) -> Result<Option<(char, usize)>, StorageError> {
+    let body = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let bom_len = text.len() - body.len();
+    let line_len = body.find(['\n', '\r']).unwrap_or(body.len());
+    let line = body[..line_len].trim_start_matches([' ', '\t']);
+    if !line.to_ascii_lowercase().starts_with("sep=") {
+        return Ok(None);
+    }
+    // `line` "sep=" ile başlıyor: ilk dört bayt ASCII, dilim güvenli.
+    let rest = line[4..].trim_end_matches(' ');
+    let delimiter = match rest {
+        ";" => ';',
+        "," => ',',
+        "\t" => '\t',
+        "" => {
+            return Err(manifest_error(
+                "künye listesinin ilk satırındaki “sep=” yönergesinde ayırıcı yok",
+            ))
+        }
+        other => {
+            return Err(manifest_error(format!(
+                "künye listesinin ilk satırındaki “sep={other}” yönergesinde desteklenmeyen \
+                 ayırıcı; virgül, noktalı virgül veya sekme olmalı"
+            )))
+        }
+    };
+    let after = bom_len + line_len;
+    let body_start = if text[after..].starts_with("\r\n") {
+        after + 2
+    } else if text[after..].starts_with(['\n', '\r']) {
+        after + 1
+    } else {
+        after
+    };
+    Ok(Some((delimiter, body_start)))
 }
 
 /// Ayırıcı seçimi: **başlık kaydında** tırnak dışında görülen aday.
@@ -766,15 +831,35 @@ pub fn parse_manifest_bytes(bytes: &[u8]) -> Result<Manifest, StorageError> {
 /// adı sessizce yok sayılmaz (yanlış başlıkla içe alma fark edilmesin diye).
 /// Yalnız **kapalı** yardımcı sütun listesi (`is_auxiliary_header`; sıra/no)
 /// yok sayılır ve görünür uyarı bırakır.
+///
+/// İlk satır `sep=` yönergesiyse (F12-T06 genişletmesi 11) ayırıcıyı **o
+/// belirler**, satır veri sayılmaz ve görünür uyarı bırakır — `detect_delimiter`
+/// çalışmaz. Diğer hâllerde ayırıcı eskisi gibi başlıktan seçilir.
 pub fn parse_manifest(text: &str) -> Result<Manifest, StorageError> {
-    let delimiter = detect_delimiter(text)?;
-    let records = parse_records(text, delimiter)?;
+    // Yönerge satırı **boş satırla** değiştirilir: `parse_records` satır
+    // sayacı ve `line_no` uyarıları dosyadaki gerçek satırları gösterir
+    // (yönerge 1, başlık 2, ilk veri 3).
+    let mut warnings: Vec<String> = Vec::new();
+    let (delimiter, body, header_line) = match separator_directive(text)? {
+        Some((delimiter, body_start)) => {
+            warnings.push(format!(
+                "ilk satırdaki ayırıcı yönergesi (sep=) veri sayılmadı; ayırıcı: {}",
+                delimiter_name(delimiter)
+            ));
+            (
+                delimiter,
+                Cow::Owned(format!("\n{}", &text[body_start..])),
+                2usize,
+            )
+        }
+        None => (detect_delimiter(text)?, Cow::Borrowed(text), 1usize),
+    };
+    let records = parse_records(&body, delimiter)?;
     let mut iter = records.into_iter();
     let header = iter
         .next()
         .ok_or_else(|| manifest_error("künye listesi boş"))?;
     let mut columns: Vec<(usize, Column)> = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
     for (index, raw) in header.iter().enumerate() {
         let key = header_key(raw);
         if key.is_empty() {
@@ -803,7 +888,7 @@ pub fn parse_manifest(text: &str) -> Result<Manifest, StorageError> {
 
     let mut rows: Vec<ManifestRow> = Vec::new();
     for (offset, record) in iter.enumerate() {
-        let line_no = offset + 2;
+        let line_no = offset + header_line + 1;
         let cell = |column: Column| -> Option<&String> {
             columns
                 .iter()
@@ -1589,6 +1674,110 @@ mod tests {
             err.to_string().contains("bilinmeyen sütun"),
             "BOM'suz içerik tahmin edilmez, açık hata olur: {err}"
         );
+    }
+
+    /// Ölçülen kusur (F12-T06 genişletmesi 11): Excel/LibreOffice CSV'nin ilk
+    /// satırına ayırıcıyı bildiren **`sep=;`** sihirli satırını yazar.
+    /// Ayrıştırıcı bu satırı başlık sanıyor ve liste tümden `E_MANIFEST`
+    /// “bilinmeyen sütun “sep=”” ile düşüyordu — avukatın Excel'den
+    /// kaydettiği liste hiç kullanılamıyordu. Yönerge yalnız **ilk satırdır**;
+    /// ayırıcıyı **o belirler**, satır veri sayılmaz ve görünür uyarı bırakır.
+    #[test]
+    fn separator_directive_line_is_recognized() {
+        let csv = "sep=;\nDOSYA;MAHKEME;ESAS;BAŞLIK\nkarar.pdf;Yargıtay;2024/123;Kira, temerrüt\n";
+        let manifest = parse_manifest(csv).expect("sep=; yönergeli liste");
+        assert_eq!(manifest.rows.len(), 1);
+        let row = &manifest.rows[0];
+        assert_eq!(row.file, "karar.pdf");
+        assert_eq!(row.court.as_deref(), Some("Yargıtay"));
+        assert_eq!(row.docket_no.as_deref(), Some("2024/123"));
+        // Ayırıcıyı yönerge belirler: virgül düz karakterdir.
+        assert_eq!(row.title.as_deref(), Some("Kira, temerrüt"));
+        assert!(
+            manifest.warnings.iter().any(|w| w.contains("yönerge")),
+            "yönerge satırı görünür olmalı: {:?}",
+            manifest.warnings
+        );
+    }
+
+    /// Yönerge BOM'lu ve CRLF'li de olabilir; `SEP=` büyük harfle aynı anlama
+    /// gelir; sekme ayırıcısı da yönergede yazılabilir.
+    #[test]
+    fn separator_directive_handles_bom_crlf_uppercase_and_tab() {
+        let csv = "\u{feff}SEP=,\r\nDOSYA,MAHKEME\r\nkarar.pdf,Yargıtay\r\n";
+        let manifest = parse_manifest(csv).expect("BOM+CRLF+büyük harf yönerge");
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Yargıtay"));
+
+        let tsv = "sep=\t\nDOSYA\tMAHKEME\nkarar.pdf\tDanıştay\n";
+        let manifest = parse_manifest(tsv).expect("sekmeli yönerge");
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Danıştay"));
+    }
+
+    /// Yönerge ayırıcıyı **belirler**; başlıkla çelişirse sessizce sezgiye
+    /// dönülmez (açık `E_MANIFEST`). Desteklenmeyen ayırıcı ve boş ayırıcı da
+    /// açık hatadır — tahmin yok.
+    #[test]
+    fn separator_directive_is_authoritative_and_unsupported_is_rejected() {
+        let err = parse_manifest("sep=,\nDOSYA;MAHKEME\nkarar.pdf;Yargıtay\n")
+            .expect_err("yönerge ile başlık çelişiyor");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("bilinmeyen sütun"),
+            "yönergeye rağmen sezgiye dönülmemeli: {err}"
+        );
+
+        let err = parse_manifest("sep=|\nDOSYA|MAHKEME\nkarar.pdf|Yargıtay\n")
+            .expect_err("desteklenmeyen");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("ayırıcı"),
+            "mesaj ayırıcıyı adlandırmalı: {err}"
+        );
+
+        let err = parse_manifest("sep=\nDOSYA\nkarar.pdf\n").expect_err("ayırıcı yok");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(err.to_string().contains("ayırıcı"), "{err}");
+    }
+
+    /// Yönerge satırı **veri sayılmaz** ama satır numaraları kaymaz: uyarılar
+    /// dosyadaki gerçek satırı gösterir (yönerge 1, başlık 2, ilk veri 3).
+    #[test]
+    fn separator_directive_keeps_warning_line_numbers() {
+        let csv = "sep=;\nDOSYA;MAHKEME\n;Yargıtay\nkarar.pdf;Yargıtay\n";
+        let manifest = parse_manifest(csv).expect("liste");
+        assert_eq!(manifest.rows.len(), 1);
+        assert!(
+            manifest
+                .warnings
+                .iter()
+                .any(|w| w.starts_with("3. satırda")),
+            "boş dosya adı dosyada 3. satırda: {:?}",
+            manifest.warnings
+        );
+
+        let broken = "sep=;\nDOSYA;BAŞLIK\nkarar.pdf;\"açık";
+        let err = parse_manifest(broken).expect_err("kapanmamış tırnak");
+        assert!(
+            err.to_string().contains("3. satırda"),
+            "tırnak hatası gerçek satırı göstermeli: {err}"
+        );
+    }
+
+    /// Sihirli satır **yalnız ilk satırdır**: `sep=` öneki olmayan başlık
+    /// (`sep`) yönerge değildir; gövdedeki `sep=;` satırı veri olarak kalır
+    /// (sessiz yutma yok).
+    #[test]
+    fn separator_directive_only_applies_to_the_first_line() {
+        let err = parse_manifest("sep;DOSYA\nx.pdf;Yargıtay\n").expect_err("sep= değil");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(err.to_string().contains("bilinmeyen sütun"), "{err}");
+
+        let manifest =
+            parse_manifest("DOSYA;MAHKEME\nsep=;karar.pdf;Yargıtay\ndiger.pdf;Danıştay\n")
+                .expect("gövdedeki sep= satırı veridir");
+        assert_eq!(manifest.rows.len(), 2);
+        assert_eq!(manifest.rows[0].file, "sep=");
+        assert_eq!(manifest.rows[1].file, "diger.pdf");
     }
 
     /// Ölçülen kusur (F12-T07): dosya adı eşleşmesi yalnız **ASCII** harf
