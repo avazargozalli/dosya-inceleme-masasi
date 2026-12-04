@@ -684,10 +684,24 @@ const CP1254_HIGH: [Option<char>; 128] = [
     Some('\u{00FF}'),
 ];
 
-/// Künye listesi baytlarını metne çözer: önce UTF-8; geçerli değilse
-/// **Windows-1254** (Türkçe Windows Excel'in "CSV (Comma delimited)" varsayılanı).
-/// Tanımsız bayt sessizce değiştirilmez — hangi bayt olduğu yazılarak reddedilir.
+/// Künye listesi baytlarını metne çözer. Sıra **kapalıdır**:
+/// 1. **UTF-16 BOM** (`FF FE` LE / `FE FF` BE): Excel'in "Unicode Text (*.txt)"
+///    çıktısı (T06 genişletmesi 10). BOM kodlamayı **belirler**; BOM'suz çift
+///    baytlı içerik tahmin edilmez — bu durumda içerik UTF-8/Windows-1254
+///    yolunda açık hataya düşer, sessiz yorum yok.
+/// 2. **UTF-8** (geçerliyse; BOM'lu UTF-8 eskisi gibi metinde `U+FEFF` olarak
+///    kalır ve başlık anahtarı onu kırpar).
+/// 3. **Windows-1254** (Türkçe Windows Excel'in "CSV (Comma delimited)" varsayılanı).
+///
+/// Tanımsız bayt, eksik kod birimi ve eşleşmemiş vekil sessizce değiştirilmez —
+/// hangisi olduğu yazılarak reddedilir.
 fn decode_manifest_text(bytes: &[u8]) -> Result<String, StorageError> {
+    if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
+        return decode_utf16_manifest(rest, true);
+    }
+    if let Some(rest) = bytes.strip_prefix(&[0xFE, 0xFF]) {
+        return decode_utf16_manifest(rest, false);
+    }
     match std::str::from_utf8(bytes) {
         Ok(text) => Ok(text.to_string()),
         Err(_) => {
@@ -707,6 +721,38 @@ fn decode_manifest_text(bytes: &[u8]) -> Result<String, StorageError> {
             Ok(out)
         }
     }
+}
+
+/// BOM'u atılmış UTF-16 gövdesini çözer. Tek bayt kalırsa kod birimi yarımdır
+/// (sessiz kırpma yok); eşleşmemiş vekil `U+FFFD`ye dönmez, açık hatadır.
+fn decode_utf16_manifest(bytes: &[u8], little_endian: bool) -> Result<String, StorageError> {
+    if bytes.len() % 2 != 0 {
+        return Err(manifest_error(format!(
+            "künye listesi UTF-16: eksik bayt ({} bayt, çift olmalı)",
+            bytes.len()
+        )));
+    }
+    let units = bytes.chunks_exact(2).map(|pair| {
+        let pair = [pair[0], pair[1]];
+        if little_endian {
+            u16::from_le_bytes(pair)
+        } else {
+            u16::from_be_bytes(pair)
+        }
+    });
+    let mut out = String::with_capacity(bytes.len() / 2);
+    for (index, decoded) in char::decode_utf16(units).enumerate() {
+        match decoded {
+            Ok(ch) => out.push(ch),
+            Err(_) => {
+                return Err(manifest_error(format!(
+                    "künye listesi UTF-16: eşleşmemiş vekil ({}. kod birimi)",
+                    index + 1
+                )))
+            }
+        }
+    }
+    Ok(out)
 }
 
 /// Künye listesini **baytlardan** ayrıştırır: kodlama çözümü + `parse_manifest`.
@@ -1456,6 +1502,92 @@ mod tests {
         assert!(
             err.to_string().contains("0x81"),
             "mesaj baytı yazmalı: {err}"
+        );
+    }
+
+    fn utf16le_bytes(text: &str) -> Vec<u8> {
+        let mut bytes = vec![0xFF, 0xFE];
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        bytes
+    }
+
+    fn utf16be_bytes(text: &str) -> Vec<u8> {
+        let mut bytes = vec![0xFE, 0xFF];
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_be_bytes());
+        }
+        bytes
+    }
+
+    /// Ölçülen kusur: Excel'in **"Unicode Text (*.txt)"** çıktısı UTF-16LE +
+    /// BOM (`FF FE`) ve sekmeyle ayrılmıştır; çözücü yalnız UTF-8/Windows-1254
+    /// bildiği için liste "0xFF tanımsız" ile reddediliyordu — avukatın
+    /// Türkçe karakterleri bozmadan kaydettiği en yaygın metin çıktısı
+    /// kullanılamıyordu. BOM kodlamayı **belirler** (tahmin yok).
+    #[test]
+    fn utf16_unicode_text_manifest_from_excel_is_decoded() {
+        let text = "Dosya\tMahkeme\tEsas\tTarih\nkarar.pdf\tYargıtay\t2024/9\t2025-05-02\n";
+        let manifest = parse_manifest_bytes(&utf16le_bytes(text)).expect("UTF-16LE liste");
+        assert_eq!(manifest.rows.len(), 1);
+        let row = manifest.rows.first().expect("satır");
+        assert_eq!(row.file, "karar.pdf");
+        assert_eq!(row.court.as_deref(), Some("Yargıtay"));
+        assert_eq!(row.docket_no.as_deref(), Some("2024/9"));
+        assert_eq!(row.decision_date.as_deref(), Some("2025-05-02"));
+    }
+
+    #[test]
+    fn utf16be_manifest_is_decoded_from_bom() {
+        let text = "Dosya\tMahkeme\nkarar.pdf\tDanıştay\n";
+        let manifest = parse_manifest_bytes(&utf16be_bytes(text)).expect("UTF-16BE liste");
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Danıştay"));
+    }
+
+    /// Bayt sayısı tekse kod birimi yarımdır: sessiz kırpma yok, açık hata.
+    #[test]
+    fn utf16_manifest_with_odd_byte_is_rejected() {
+        let mut bytes = utf16le_bytes("dosya\tmahkeme\nkarar.pdf\tYargıtay\n");
+        bytes.pop();
+        let err = parse_manifest_bytes(&bytes).expect_err("eksik bayt");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("UTF-16"),
+            "mesaj kodlamayı adlandırmalı: {err}"
+        );
+    }
+
+    /// Eşleşmemiş yüksek vekil sessizce `U+FFFD`ye dönmez.
+    #[test]
+    fn utf16_manifest_with_lone_surrogate_is_rejected() {
+        let mut bytes = vec![0xFF, 0xFE];
+        bytes.extend_from_slice(&0xD800u16.to_le_bytes());
+        for unit in "karar.pdf".encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        let err = parse_manifest_bytes(&bytes).expect_err("vekil çifti");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("vekil"),
+            "mesaj vekil çiftini adlandırmalı: {err}"
+        );
+    }
+
+    /// BOM'suz çift baytlı içerik **tahmin edilmez**: kural kapalıdır, eski
+    /// yol (UTF-8 → Windows-1254) aynen işler.
+    #[test]
+    fn utf16_without_bom_is_not_guessed() {
+        let text = "dosya;mahkeme\nkarar.pdf;Yargıtay\n";
+        let mut bytes = Vec::new();
+        for unit in text.encode_utf16() {
+            bytes.extend_from_slice(&unit.to_le_bytes());
+        }
+        let err = parse_manifest_bytes(&bytes).expect_err("BOM'suz UTF-16");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("bilinmeyen sütun"),
+            "BOM'suz içerik tahmin edilmez, açık hata olur: {err}"
         );
     }
 
