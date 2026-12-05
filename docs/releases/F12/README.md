@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır**; **başlıkta iç boşluk (Alt+Enter/NBSP) ve sondaki `.`/`:` yazım artefaktıdır: `ESAS NO.` tanınır, `OKUL.` hâlâ açık hata**; **klasik Mac CSV'nin yalnız `\r` (CR) satır sonu kabul edilir — liste tek kayda düşmez, tırnak içi CR alan içeriğidir** (2026-12-03); **Excel'in “Unicode Text” çıktısı (UTF-16LE/BE + BOM, sekmeli) kabul edilir; BOM'suz çift baytlı içerik tahmin edilmez** (2026-12-04); **Excel/LibreOffice'in `sep=;` sihirli satırı tanınır: yönerge ayırıcıyı belirler, satır veri sayılmaz ve görünür uyarı bırakır; desteklenmeyen ayırıcı açık hatadır** (2026-12-04) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır**; **başlıkta iç boşluk (Alt+Enter/NBSP) ve sondaki `.`/`:` yazım artefaktıdır: `ESAS NO.` tanınır, `OKUL.` hâlâ açık hata**; **klasik Mac CSV'nin yalnız `\r` (CR) satır sonu kabul edilir — liste tek kayda düşmez, tırnak içi CR alan içeriğidir** (2026-12-03); **Excel'in “Unicode Text” çıktısı (UTF-16LE/BE + BOM, sekmeli) kabul edilir; BOM'suz çift baytlı içerik tahmin edilmez** (2026-12-04); **Excel/LibreOffice'in `sep=;` sihirli satırı tanınır: yönerge ayırıcıyı belirler, satır veri sayılmaz ve görünür uyarı bırakır; desteklenmeyen ayırıcı açık hatadır** (2026-12-04); **UTF-32LE/BE BOM'u açıkça reddedilir** (UTF-32 desteklenmez; UTF-16LE BOM'uyla karıştırılmaz) (2026-12-05) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -4554,8 +4554,8 @@ ilk M5 hükmü kanıt sayılmadı.
 **CI (ölçüldü, iş iş).** `ci.yml` run **`47253614352` 10/10 YEŞİL (ölçüldü, iş iş)**: `dim-storage` **920** iki OS'ta (`1 ignored`): macos-15 **687,22 s** / ubuntu-latest **1.773,88 s** (915 → 920 = bu dilimin 5 testi); `arayüz` 67 dosya / **1514** test, paket `index-CmXiKRxt.js` 736,70 kB / gzip 195,36 kB (değişmedi — dilim çekirdek); `masaüstü kabuk` **54 koştu · 0 düştü · 5 yoksayıldı (kaynak 59)**, gerçek worker 5/5; `windows güvenli depo` **30 passed**; SBOM, sözleşmeler, belge worker'ı, sürüm paketi manifesti ve kaynak arşivi yeşil.
 
 **Dürüst sınırlar:** (a) kodlama ailesi **kapalı** — yalnız BOM'lu UTF-16 LE/BE,
-UTF-8 ve Windows-1254; BOM'suz UTF-16/UTF-32 tahmin edilmez (UTF-32LE BOM'u
-`FF FE 00 00` UTF-16LE sanılır ve **açık hataya** düşer, sessiz yorum yok);
+UTF-8 ve Windows-1254; BOM'suz UTF-16/UTF-32 tahmin edilmez (UTF-32LE/BE
+BOM'u genişletme 12'de **açıkça reddedilir**, sessiz yorum yok);
 (b) `sep=;` sihirli satırı ve UTF-16 dışındaki “Unicode Text” varyantları
 kapsam dışı; (c) Windows-1254 yolunda tanımsız bayt hatası eskisi gibi açık;
 (d) `Manifest.hash` çözülmüş metinden — kodlama aynı metnin hash'ini
@@ -4619,3 +4619,56 @@ kayması önceden var olan kayıt-sayısı yaklaşımıdır (bu dilim yalnız y�
 satırını telafi eder); (e) gerçek Excel/LibreOffice çıktısı ve gerçek içe alma
 penceresiyle uçtan uca **denenmedi** — birim testleri gerçek dizelerle, Excel
 ve pencere **insan bekliyor**; (f) görsel QA **insan bekliyor**.
+
+## F12-T06 genişletmesi 12 — künye listesi: UTF-32 BOM'u açık ret (2026-12-05)
+
+**Ölçülen kusur.** Bir araç künye listesini **UTF-32 BOM'uyla** yazarsa çözücü
+UTF-32LE BOM'unu (`FF FE 00 00`) **UTF-16LE BOM'u** sanıyordu — ilk iki bayt
+aynı olduğu için liste NUL serpiştirilmiş metne dönüşüyordu
+(`"\0d\0o\0s\0y\0a\0"`); UTF-32BE BOM'u (`00 00 FE FF`) ise Windows-1254
+yolunda `\0\0şÿ` çöpüne dönüşüyordu. Liste `E_MANIFEST` "bilinmeyen sütun" ile
+düşüyor ama hata **yanlış şeyi suçluyordu** (kırmızı-önce bu turda ölçüldü:
+3 KIRMIZI). Avukatın elindeki liste hangi araçtan çıktıysa çıksın, hata
+kodlamayı adlandırmalı.
+
+**Kural (kapalı).** `decode_manifest_text` sırası: **UTF-32LE/BE BOM'u önce
+açıkça reddedilir** ("desteklenmiyor; liste UTF-8, Windows-1254 ya da UTF-16
+BOM'lu olmalı"), sonra UTF-16 BOM, UTF-8, Windows-1254. Kontrol **tam dört
+baytlık BOM** iledir: BOM'dan sonra `00 00` gelmeyen UTF-16LE liste eskisi gibi
+çözülür (negatif kontrol). UTF-32 desteği **yoktur**; BOM'suz UTF-32 tahmin
+edilmez. `Manifest.hash`, `detect_delimiter`, `parse_records`, `sep=`
+yönergesi ve diğer kurallar değişmedi; yeni bağımlılık yok.
+
+**Yerel kanıt.** Kırmızı-önce **3 KIRMIZI** (`dim-t06g12-red.log`: UTF-32LE →
+`"\0d\0o\0s\0y\0a\0"`, UTF-32BE → `\0\0şÿ`, yalnız BOM → `"\0"`; negatif
+kontrol yeşil) → düzeltmeden sonra `precedent_import` **49/49** (45 → 49); tam
+lib **931 passed · 1 ignored · 0 failed · 868,85 s** (EXIT=0,
+`dim-t06g12-libtest.log`; ağaçta başka ajanın 2 testi → CI 929); `clippy -p
+dim-storage --all-targets -- -D warnings` **EXIT=0**; iki manifestte `cargo
+fmt --check` temiz. Mutasyon kapısı (`scratch/dim-t06g12-gate.py`, log
+`~/.hermes/cache/scratch/dim-t06g12-gate.log`): taban YEŞİL, **4/4 KANIT ·
+geri yazım sha256 `34bba7fa…` birebir** — M1 UTF-32LE kontrolü kalkar (utf32le
+yalnız-BOM kırmızı), M2 UTF-32BE kontrolü kalkar, M3 kontrol sırası ters
+(UTF-16 önce; LE testleri kırmızı), M4 LE koşulu genişler (tüm UTF-16LE UTF-32
+sanılır; negatif kontrol + iki UTF-16 testi kırmızı). Dürüst ara adım: ilk kapı
+koşusu **3/4** — M3 betikte etkisizdi (ikinci değiştirme ilk eklenen bloğu
+siliyordu), mutant düzeltilip kapı **baştan** koşuldu; ilk M3 hükmü kanıt
+sayılmadı.
+
+**CI (ölçüldü, iş iş).** Kod `50b6c87` (1 dosya, **+93/−3**) → `ci.yml` run
+**`47456286694` 10/10 YEŞİL**: `dim-storage` **929** iki OS'ta (`1 ignored`):
+macos-15 **792,66 s** / ubuntu-latest **1.035,23 s** (925 → 929 = bu dilimin 4
+testi); `arayüz` 67 dosya / **1514** test, paket `index-CmXiKRxt.js`
+**736,70 kB** / gzip **195,36 kB** (değişmedi — dilim çekirdek); `masaüstü
+kabuk` **54 koştu · 0 düştü · 5 yoksayıldı**, gerçek worker 5/5; kalan işler
+yeşil.
+
+**Dürüst sınırlar:** (a) UTF-32 desteği **yok** — yalnız BOM'lu UTF-32 açık
+hatayla reddedilir, BOM'suz UTF-32 tahmin edilmez (UTF-8/Windows-1254 yolunda
+hata); (b) red yalnız **BOM**'a bakar — BOM'suz UTF-32 gövdesi eskisi gibi
+"bilinmeyen sütun" hatası verir; (c) `FF FE 00 00` ile başlayan gerçek bir
+UTF-16LE listenin ilk karakteri `U+0000` ise UTF-32LE sanılır (bilinçli; NUL
+başlıkta anlamsız) — aynı sınıf UTF-32BE için `U+0000`la başlayan Windows-1254
+listesinde de geçerlidir; (d) gerçek Excel/araç çıktısı ve gerçek içe alma
+penceresiyle uçtan uca **denenmedi** — birim testleri gerçek baytlarla,
+pencere **insan bekliyor**; (e) görsel QA **insan bekliyor**.
