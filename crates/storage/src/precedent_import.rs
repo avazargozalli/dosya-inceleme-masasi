@@ -58,13 +58,13 @@ pub struct ManifestRow {
     pub legal_issue: Option<String>,
 }
 
-/// Dosya adı karşılaştırma anahtarı (F12-T07): önce ayrışmış harfleri
-/// birleştirir (`İ` = `I` + U+0307, `Ş` = `S` + U+0327, `é` = `e` + U+0301),
-/// sonra Türkçe küçük harfe indirir (`İ`→`i`, `I`→`ı`). Tek kaynak: `parsing`
-/// (`compose_precomposed_owned` + `turkish_lower`) — ikinci harf tablosu yok.
-/// F12-T14aq: birleştirme ailesi Latin-1 + Latin Extended-A'dır; macOS/HFS
-/// ayrışmış dosya adı (`cafe\u{0301}.pdf`) birleşik adla eşleşir. Latin
-/// Extended-B ve sonrası birleştirilmez (kapalı aile).
+/// Dosya adı ve künye kimliği karşılaştırma anahtarı (F12-T07, F12-T06 gen 13):
+/// önce ayrışmış harfleri birleştirir (`İ` = `I` + U+0307, `Ş` = `S` + U+0327,
+/// `é` = `e` + U+0301), sonra Türkçe küçük harfe indirir (`İ`→`i`, `I`→`ı`).
+/// Tek kaynak: `parsing` (`compose_precomposed_owned` + `turkish_lower`) —
+/// ikinci harf tablosu yok. F12-T14aq: birleştirme ailesi Latin-1 + Latin
+/// Extended-A'dır; macOS/HFS ayrışmış dosya adı (`cafe\u{0301}.pdf`) birleşik
+/// adla eşleşir. Latin Extended-B ve sonrası birleştirilmez (kapalı aile).
 fn name_key(raw: &str) -> String {
     turkish_lower(&compose_precomposed_owned(raw))
 }
@@ -989,11 +989,15 @@ pub struct PrecedentCopyOutcome {
     pub needs_review: bool,
 }
 
+/// Kimlik alanlarının anahtarı: `name_key` (Türkçe küçük harf + ayrışmış harf
+/// birleştirme) — saklanan değer ile sorgu parametresi **aynı** fonksiyondan
+/// geçer. F12-T06 gen 13: düz `to_lowercase()` `İ`yi `i` + `U+0307` yapıyor,
+/// SQLite `lower()` ise `İ`yi hiç küçültmüyordu; aynı künye eşleşmiyordu.
 fn norm(value: Option<&str>) -> String {
     value
         .map(str::trim)
         .filter(|v| !v.is_empty())
-        .map(str::to_lowercase)
+        .map(name_key)
         .unwrap_or_default()
 }
 
@@ -1002,6 +1006,27 @@ fn norm_some(value: &Option<String>) -> String {
 }
 
 impl Database {
+    /// Kimlik karşılaştırmasının **iki tarafı** aynı normalizasyondan geçmeli.
+    /// SQLite'ın yerleşik `lower()`ı yalnız ASCII küçültür: mahkeme `İstanbul`
+    /// (ya da `Çankaya`) yazdığında saklanan değer `İstanbul` kalır, Rust
+    /// `to_lowercase()` ise `i` + `U+0307` üretir — aynı künye bile eşleşmez ve
+    /// aynı karar sessizce **ikinci emsal** olarak yazılırdı (F12-T06 gen 13).
+    /// `dim_norm` skalar fonksiyonu iki tarafa da `norm`u uygular; ikinci bir
+    /// normalizasyon kopyası yoktur.
+    fn register_identity_norm(conn: &rusqlite::Connection) -> Result<(), StorageError> {
+        conn.create_scalar_function(
+            "dim_norm",
+            1,
+            rusqlite::functions::FunctionFlags::SQLITE_UTF8
+                | rusqlite::functions::FunctionFlags::SQLITE_DETERMINISTIC,
+            |ctx| {
+                let value: Option<String> = ctx.get(0)?;
+                Ok(norm(value.as_deref()))
+            },
+        )?;
+        Ok(())
+    }
+
     /// Künye eşleşmesi: mahkeme + daire + esas/karar/başvuru numarası **birebir**
     /// (küçük harfe indirgenmiş). En az bir numara dolu olmalıdır; yalnız
     /// mahkeme adıyla eşleştirmek farklı kararları birleştirirdi.
@@ -1015,13 +1040,14 @@ impl Database {
         if docket.is_empty() && decision.is_empty() && application.is_empty() {
             return Ok(None);
         }
+        Self::register_identity_norm(self.conn())?;
         let mut stmt = self.conn().prepare(
             "SELECT id FROM precedents
-             WHERE lower(trim(court))=?1
-               AND coalesce(lower(trim(chamber)),'')=?2
-               AND coalesce(lower(trim(docket_no)),'')=?3
-               AND coalesce(lower(trim(decision_no)),'')=?4
-               AND coalesce(lower(trim(application_no)),'')=?5
+             WHERE dim_norm(court)=?1
+               AND dim_norm(chamber)=?2
+               AND dim_norm(docket_no)=?3
+               AND dim_norm(decision_no)=?4
+               AND dim_norm(application_no)=?5
              ORDER BY created_at ASC, id ASC LIMIT 1",
         )?;
         Ok(stmt
@@ -2339,6 +2365,115 @@ mod tests {
         let newest = versions.first().expect("en yeni");
         assert!(newest.identity_conflict);
         assert_eq!(newest.conflict_with_version_id, first.version_id);
+    }
+
+    /// Aynı künye **iki kez** içe alınınca ikinci nüsha `duplicate` olmalı.
+    /// Mahkeme adı Türkçe büyük harf taşıyorsa (`İstanbul`, `Çankaya`) kimlik
+    /// eşleşmesi iki tarafın **aynı** normalizasyonundan geçmeli; aksi hâlde
+    /// aynı karar iki ayrı emsal olarak yazılır (sessiz çift kayıt).
+    #[test]
+    fn turkish_court_identity_is_case_insensitive_for_duplicates() {
+        let db = db();
+        let input = copy(
+            "İstanbul Bölge Adliye Mahkemesi 13. Hukuk Dairesi",
+            Some("2024/123"),
+            Some("2025/456"),
+            "Aynı metin.",
+        );
+        let first = db.import_precedent_copy(&input).expect("ilk");
+        let second = db.import_precedent_copy(&input).expect("ikinci");
+        assert_eq!(second.outcome, "duplicate");
+        assert_eq!(second.precedent_id, first.precedent_id);
+        assert_eq!(second.version_id, first.version_id);
+        assert_eq!(db.list_precedents().expect("liste").len(), 1);
+    }
+
+    /// Aynı künye (Türkçe büyük harfli mahkeme) + **farklı** metin
+    /// `conflict` olmalı ve incelemeye işaretlenmeli — sessiz çift kayıt yok.
+    #[test]
+    fn turkish_court_identity_is_case_insensitive_for_conflicts() {
+        let db = db();
+        let first = db
+            .import_precedent_copy(&copy(
+                "İstanbul Bölge Adliye Mahkemesi 13. Hukuk Dairesi",
+                Some("2024/123"),
+                Some("2025/456"),
+                "Birinci nüsha.",
+            ))
+            .expect("ilk");
+        let second = db
+            .import_precedent_copy(&copy(
+                "İSTANBUL BÖLGE ADLİYE MAHKEMESİ 13. HUKUK DAİRESİ",
+                Some("2024/123"),
+                Some("2025/456"),
+                "İkinci nüsha farklı.",
+            ))
+            .expect("ikinci");
+        assert_eq!(second.outcome, "conflict");
+        assert!(second.needs_review);
+        assert_eq!(second.precedent_id, first.precedent_id);
+        assert_eq!(second.conflict_with_version_id, first.version_id);
+        assert_eq!(db.list_precedents().expect("liste").len(), 1);
+        let versions = db.precedent_versions(&first.precedent_id).expect("sürüm");
+        assert_eq!(versions.len(), 2);
+        assert!(versions.first().expect("en yeni").identity_conflict);
+    }
+
+    /// macOS/HFS ve pano ayrışmış (NFD) yazabilir: `İ` = `I` + `U+0307`.
+    /// Birleşik ve ayrışmış yazım **aynı** kimliktir — normalize edilmezse aynı
+    /// karar iki kez yazılır.
+    #[test]
+    fn decomposed_court_identity_matches_precomposed() {
+        let db = db();
+        let first = db
+            .import_precedent_copy(&copy(
+                "I\u{0307}stanbul Bölge Adliye Mahkemesi 13. Hukuk Dairesi",
+                Some("2024/123"),
+                Some("2025/456"),
+                "Aynı metin.",
+            ))
+            .expect("ilk");
+        let second = db
+            .import_precedent_copy(&copy(
+                "İstanbul Bölge Adliye Mahkemesi 13. Hukuk Dairesi",
+                Some("2024/123"),
+                Some("2025/456"),
+                "Aynı metin.",
+            ))
+            .expect("ikinci");
+        assert_eq!(second.outcome, "duplicate");
+        assert_eq!(second.precedent_id, first.precedent_id);
+        assert_eq!(db.list_precedents().expect("liste").len(), 1);
+    }
+
+    /// Aynı mahkeme + aynı numaralar ama **farklı daire** ayrı emsaldir
+    /// (plan F12-T06: “aynı numaralı farklı daireleri birleştirme”).
+    #[test]
+    fn different_chamber_same_numbers_keeps_identity_separate() {
+        let db = db();
+        let mut first_citation = citation("Yargıtay", Some("2024/123"), Some("2025/456"));
+        first_citation.chamber = Some("13. HUKUK DAİRESİ".into());
+        let mut second_citation = citation("Yargıtay", Some("2024/123"), Some("2025/456"));
+        second_citation.chamber = Some("9. HUKUK DAİRESİ".into());
+        let first = db
+            .import_precedent_copy(&PrecedentCopyInput {
+                citation: first_citation,
+                text: "Birinci daire kararı.".into(),
+                source_kind: Some("file".into()),
+                document_version_id: None,
+            })
+            .expect("ilk");
+        let second = db
+            .import_precedent_copy(&PrecedentCopyInput {
+                citation: second_citation,
+                text: "İkinci daire kararı.".into(),
+                source_kind: Some("file".into()),
+                document_version_id: None,
+            })
+            .expect("ikinci");
+        assert_eq!(second.outcome, "created");
+        assert_ne!(second.precedent_id, first.precedent_id);
+        assert_eq!(db.list_precedents().expect("liste").len(), 2);
     }
 
     #[test]
