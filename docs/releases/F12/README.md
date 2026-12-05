@@ -11,7 +11,7 @@
 | F12-T03 | ✅ | atıf kontrolü: künye ve alıntı boyutları ayrı |
 | F12-T04 | ✅ | “bulunamadı” ile “uydurulmuş” ayrımı korunur; sahte hükmü yok |
 | F12-T05 | ✅ | karar tam metni (şema v13) + metin içi alıntı doğrulama; **tire ile bölünmüş kelime** katmanı ve gerçek kaynak aralığı (2026-10-27). **Arayüz davranış testi eklendi** (`screens/Precedents.test.tsx`, **18 test**; 3 yeni mutasyonla kanıtlandı; alıntı metni değişince **bayat hüküm + “atıf alanına taşı” düğmesi** ekranda kalıyordu, uçuştaki doğrulama yanıtı **yeni metnin** hükmü gibi yazılıyordu ve emsal değişiminde eski emsalin hükmü yeni emsalin alanında görünüyordu) — 2026-11-03 |
-| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır**; **başlıkta iç boşluk (Alt+Enter/NBSP) ve sondaki `.`/`:` yazım artefaktıdır: `ESAS NO.` tanınır, `OKUL.` hâlâ açık hata**; **klasik Mac CSV'nin yalnız `\r` (CR) satır sonu kabul edilir — liste tek kayda düşmez, tırnak içi CR alan içeriğidir** (2026-12-03); **Excel'in “Unicode Text” çıktısı (UTF-16LE/BE + BOM, sekmeli) kabul edilir; BOM'suz çift baytlı içerik tahmin edilmez** (2026-12-04); **Excel/LibreOffice'in `sep=;` sihirli satırı tanınır: yönerge ayırıcıyı belirler, satır veri sayılmaz ve görünür uyarı bırakır; desteklenmeyen ayırıcı açık hatadır** (2026-12-04); **UTF-32LE/BE BOM'u açıkça reddedilir** (UTF-32 desteklenmez; UTF-16LE BOM'uyla karıştırılmaz) (2026-12-05) |
+| F12-T06 | ✅ | toplu içe alma (CSV künye listesi, çakışma işareti) + dış bağlayıcı sicili (etkin değil). **Excel TR listesi** (noktalı virgül + Windows-1254) kabul edilir, karışık ayırıcı tahmin edilmez; **dosya adı eşleşmesi Türkçe harf duyarsız** (İ↔i, I↔ı; NFD birleşir); **eşleşmeyen dosya ve kullanılmayan satır raporda görünür**; **satıra dosya yolu yazılabilir; yol kimliktir** (satır `C:\Davalar\2024\ihtar.pdf` yalnız yol soneki uyan dosyaya uyar; ad satırı aynı adlı birden çok dosyaya uyarsa hiçbirine uygulanmaz ve nedeniyle raporlanır; klasör yolu eşleşmez); **büyük harfli Türkçe başlık (`DAİRE`/`TARİH`) ve ayrışmış (NFD) başlık kabul edilir, İngilizce `ISSUE` korunur**; **yardımcı sütun (`SIRA`/`Sıra No`) yok sayılır ve görünür uyarı bırakır — çıplak `NO` belirsizdir, açık hatadır**; **başlıkta iç boşluk (Alt+Enter/NBSP) ve sondaki `.`/`:` yazım artefaktıdır: `ESAS NO.` tanınır, `OKUL.` hâlâ açık hata**; **klasik Mac CSV'nin yalnız `\r` (CR) satır sonu kabul edilir — liste tek kayda düşmez, tırnak içi CR alan içeriğidir** (2026-12-03); **Excel'in “Unicode Text” çıktısı (UTF-16LE/BE + BOM, sekmeli) kabul edilir; BOM'suz çift baytlı içerik tahmin edilmez** (2026-12-04); **Excel/LibreOffice'in `sep=;` sihirli satırı tanınır: yönerge ayırıcıyı belirler, satır veri sayılmaz ve görünür uyarı bırakır; desteklenmeyen ayırıcı açık hatadır** (2026-12-04); **UTF-32LE/BE BOM'u açıkça reddedilir** (UTF-32 desteklenmez; UTF-16LE BOM'uyla karıştırılmaz) (2026-12-05); **künye kimliği (mahkeme + daire + esas/karar numaraları) iki tarafta aynı normalizasyondan geçer: Türkçe büyük harf (`İstanbul` ↔ `İSTANBUL`) ve ayrışmış (NFD) yazım aynı emsaldir — aynı karar sessizce ikinci kez yazılmaz** (2026-12-06) |
 | F12-T07 | ✅ | alıntı çevresi + anlam incelemesi (şema v15; gerekçesiz olumsuz hüküm yok) |
 | F12-T10 | ✅ | kütüphane araması dosya aramasından ayrı (şema değişikliği yok; sızıntı testi). **Alıntı kopyalama** etiketi kendi sonucuna bağlandı, geç yanıtlar yeni sonuç kümesine yazılmaz (**10 test**, 2026-11-03) |
 | F12-T11 | ✅ | kaynak kullanım koşulu (şema v16) + izinsiz toplu korpus dağıtım kapısı |
@@ -4672,3 +4672,53 @@ başlıkta anlamsız) — aynı sınıf UTF-32BE için `U+0000`la başlayan Wind
 listesinde de geçerlidir; (d) gerçek Excel/araç çıktısı ve gerçek içe alma
 penceresiyle uçtan uca **denenmedi** — birim testleri gerçek baytlarla,
 pencere **insan bekliyor**; (e) görsel QA **insan bekliyor**.
+
+## F12-T06 genişletmesi 13 — künye kimliği: Türkçe büyük harf ve ayrışmış yazım (2026-12-06)
+
+**Ölçülen kusur.** `find_precedent_by_identity` kimlik karşılaştırmasını SQLite'ın
+`lower()`ına bırakıyordu; SQLite yalnız ASCII küçültür. Mahkeme adı `İstanbul`
+(ya da `ÇANKAYA`) yazıldığında saklanan değer `İstanbul` kalırken Rust tarafı
+sorgu parametresini `to_lowercase()` ile `i` + `U+0307`ye indiriyordu — **aynı
+künye bile eşleşmiyordu**; aynı karar ikinci kez içe alınınca `duplicate` /
+`conflict` yerine yeni emsal (`created`) yazılıyordu (sessiz çift kayıt).
+macOS/HFS ve panodan gelen ayrışmış yazım (`I` + `U+0307` + `stanbul`) da
+birleşik `İstanbul` ile aynı kimlik sayılmıyordu.
+
+**Kural (kapalı).** Tek normalizasyon `norm` = `name_key` =
+`compose_precomposed_owned` + `turkish_lower` (T07/T14aq ile **aynı** iki
+yardımcı; ikinci tablo yok). SQL tarafında `dim_norm(x)` skalar fonksiyonu
+bağlantıya kaydedilir ve **her iki tarafa** aynı `norm` uygulanır:
+`dim_norm(court)=?1 AND dim_norm(chamber)=?2 AND dim_norm(docket_no)=?3 AND
+dim_norm(decision_no)=?4 AND dim_norm(application_no)=?5`. Daire koşulu
+korunur (aynı numaralı farklı daire ayrı emsaldir); en az bir numara dolu
+olmalıdır kapısı değişmedi; şema değişmedi (v68), yeni bağımlılık yok.
+
+**Yerel kanıt.** Kırmızı-önce **2 KIRMIZI** (`dim-t06g13-red.log`: `duplicate`
+beklenirken `created`, `conflict` beklenirken `created`) → düzeltmeden sonra
+`precedent_import` **53/53** (49 → 53; dört yeni test: Türkçe büyük harf
+duplicate, büyük harf conflict, ayrışmış yazım, farklı daire ayrımı); tam lib
+**935 passed · 1 ignored · 0 failed · 895,53 s** (EXIT=0; ağaçta başka ajanın
+2 testi → CI 933); `clippy -p dim-storage --all-targets -- -D warnings` **EXIT=0**; iki
+manifestte `cargo fmt --check` temiz. Mutasyon kapısı
+(`~/.hermes/cache/scratch/dim-t06g13-gate2.py`, log `dim-t06g13-gate2.log`):
+taban YEŞİL, **5/5 KANIT · geri yazım sha256 `2159490ee18b…` birebir** — M1 SQL
+`lower()` geri gelir, M2 daire koşulu düşer (`?2 IS NOT NULL`), M3 `dim_norm`
+kaydı kalkar, M4 kimlik ASCII küçültmeye iner, M5 ayrışmış harf birleştirme
+kalkar; her mutantta hedef test kırmızı.
+
+**Dürüst ara adım.** Dilim 18:47–18:51 koşusunda yazılmış ve dört testi yeşil
+ölçülmüş, ancak 19:02 koşusu kesilirken daire koşulu `?2 IS NOT NULL`a bozulmuş
+kalmıştı; bu turda kırmızı ölçüldü (`different_chamber_same_numbers_keeps_identity_separate`:
+`conflict` ≠ `created`), koşul `dim_norm(chamber)=?2` olarak onarıldı ve kapı
+mutasyonu M2 bu kusuru ayrıca kanıtladı.
+
+**Dürüst sınırlar:** (a) normalizasyon **metin** düzeyindedir — bu düzeltmeden
+önce yazılmış yinelenen emsaller birleştirilmez (geriye dönük birleştirme yok,
+şema/migrasyon yok); (b) Türkçe kural korunur: ASCII büyük `I` `ı`ya iner —
+`ISTANBUL` ile `İstanbul` **eşleşmez** (bilinçli; T07 kuralı kimliğe de
+uygulanır); (c) aile kapalı: `compose_precomposed` yalnız Latin-1 + Latin
+Extended-A ayrışmış harfleri birleştirir; (d) `dim_norm` ifadesi indekslenemez —
+sorgu emsaller tablosunu tarar (mevcut `lower()` sorgusu da tarıyordu; tablo
+küçük); (e) gerçek Excel/araç çıktısı ve gerçek Tauri içe alma penceresiyle
+uçtan uca **denenmedi** — birim testleri gerçek dizelerle, pencere **insan
+bekliyor**; (f) görsel QA **insan bekliyor**.
