@@ -750,17 +750,32 @@ const CP1254_HIGH: [Option<char>; 128] = [
 ];
 
 /// Künye listesi baytlarını metne çözer. Sıra **kapalıdır**:
-/// 1. **UTF-16 BOM** (`FF FE` LE / `FE FF` BE): Excel'in "Unicode Text (*.txt)"
+/// 1. **UTF-32 BOM** (`FF FE 00 00` LE / `00 00 FE FF` BE): UTF-32
+///    desteklenmez ve BOM'u **açıkça reddedilir** (F12-T06 genişletmesi 12).
+///    LE BOM'u UTF-16LE BOM'uyla aynı iki baytla başlar; bu kontrol önce
+///    gelmezse liste NUL serpiştirilmiş metne dönüşür ve hata yanlış şeyi
+///    suçlar ("bilinmeyen sütun"). Tahmin yok.
+/// 2. **UTF-16 BOM** (`FF FE` LE / `FE FF` BE): Excel'in "Unicode Text (*.txt)"
 ///    çıktısı (T06 genişletmesi 10). BOM kodlamayı **belirler**; BOM'suz çift
 ///    baytlı içerik tahmin edilmez — bu durumda içerik UTF-8/Windows-1254
 ///    yolunda açık hataya düşer, sessiz yorum yok.
-/// 2. **UTF-8** (geçerliyse; BOM'lu UTF-8 eskisi gibi metinde `U+FEFF` olarak
+/// 3. **UTF-8** (geçerliyse; BOM'lu UTF-8 eskisi gibi metinde `U+FEFF` olarak
 ///    kalır ve başlık anahtarı onu kırpar).
-/// 3. **Windows-1254** (Türkçe Windows Excel'in "CSV (Comma delimited)" varsayılanı).
+/// 4. **Windows-1254** (Türkçe Windows Excel'in "CSV (Comma delimited)" varsayılanı).
 ///
 /// Tanımsız bayt, eksik kod birimi ve eşleşmemiş vekil sessizce değiştirilmez —
 /// hangisi olduğu yazılarak reddedilir.
 fn decode_manifest_text(bytes: &[u8]) -> Result<String, StorageError> {
+    if bytes.starts_with(&[0xFF, 0xFE, 0x00, 0x00]) {
+        return Err(manifest_error(
+            "künye listesi UTF-32LE BOM'u: desteklenmiyor; liste UTF-8, Windows-1254 ya da UTF-16 BOM'lu olmalı",
+        ));
+    }
+    if bytes.starts_with(&[0x00, 0x00, 0xFE, 0xFF]) {
+        return Err(manifest_error(
+            "künye listesi UTF-32BE BOM'u: desteklenmiyor; liste UTF-8, Windows-1254 ya da UTF-16 BOM'lu olmalı",
+        ));
+    }
     if let Some(rest) = bytes.strip_prefix(&[0xFF, 0xFE]) {
         return decode_utf16_manifest(rest, true);
     }
@@ -1674,6 +1689,81 @@ mod tests {
             err.to_string().contains("bilinmeyen sütun"),
             "BOM'suz içerik tahmin edilmez, açık hata olur: {err}"
         );
+    }
+
+    fn utf32le_bytes(text: &str) -> Vec<u8> {
+        let mut bytes = vec![0xFF, 0xFE, 0x00, 0x00];
+        for ch in text.chars() {
+            bytes.extend_from_slice(&(ch as u32).to_le_bytes());
+        }
+        bytes
+    }
+
+    fn utf32be_bytes(text: &str) -> Vec<u8> {
+        let mut bytes = vec![0x00, 0x00, 0xFE, 0xFF];
+        for ch in text.chars() {
+            bytes.extend_from_slice(&(ch as u32).to_be_bytes());
+        }
+        bytes
+    }
+
+    /// Ölçülen kusur (F12-T06 genişletmesi 12): bir araç ya da Excel'in başka
+    /// bir sürümü künye listesini **UTF-32 BOM'uyla** yazarsa çözücü
+    /// UTF-32LE BOM'unu (`FF FE 00 00`) **UTF-16LE BOM'u** sanıp harflerin
+    /// arasına NUL serpiştiriyor, UTF-32BE BOM'u (`00 00 FE FF`) ise
+    /// Windows-1254 metnine dönüşüyordu; liste "bilinmeyen sütun" ile
+    /// düşüyor ama hata **yanlış şeyi suçluyordu** (`þÿ\0\0` gibi). UTF-32
+    /// desteklenmez; BOM'u açıkça reddedilir (tahmin yok).
+    #[test]
+    fn utf32le_bom_is_rejected_explicitly() {
+        let bytes = utf32le_bytes("Dosya\tMahkeme\nkarar.pdf\tYargıtay\n");
+        let err = parse_manifest_bytes(&bytes).expect_err("UTF-32LE BOM");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("UTF-32LE"),
+            "mesaj kodlamayı adlandırmalı: {err}"
+        );
+        assert!(
+            err.to_string().contains("desteklenmiyor"),
+            "mesaj açık ret olmalı: {err}"
+        );
+    }
+
+    #[test]
+    fn utf32be_bom_is_rejected_explicitly() {
+        let bytes = utf32be_bytes("Dosya\tMahkeme\nkarar.pdf\tYargıtay\n");
+        let err = parse_manifest_bytes(&bytes).expect_err("UTF-32BE BOM");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("UTF-32BE"),
+            "mesaj kodlamayı adlandırmalı: {err}"
+        );
+        assert!(
+            err.to_string().contains("desteklenmiyor"),
+            "mesaj açık ret olmalı: {err}"
+        );
+    }
+
+    /// Yalnız BOM bile açık UTF-32 reddidir: sessiz boş liste ya da
+    /// "bilinmeyen sütun" değil.
+    #[test]
+    fn utf32_bom_alone_is_rejected_as_utf32() {
+        let err = parse_manifest_bytes(&[0xFF, 0xFE, 0x00, 0x00]).expect_err("yalnız BOM");
+        assert_eq!(err.code(), "E_MANIFEST");
+        assert!(
+            err.to_string().contains("UTF-32LE"),
+            "mesaj kodlamayı adlandırmalı: {err}"
+        );
+    }
+
+    /// Negatif kontrol: UTF-32 kontrolü **dört baytlık BOM** ile sınırlıdır;
+    /// BOM'dan sonra `00 00` gelmeyen UTF-16LE liste eskisi gibi çözülür.
+    #[test]
+    fn utf16_le_with_nonzero_first_char_is_not_mistaken_for_utf32() {
+        let manifest =
+            parse_manifest_bytes(&utf16le_bytes("Dosya\tMahkeme\nkarar.pdf\tYargıtay\n"))
+                .expect("BOM'dan sonra sıfır olmayan ilk karakter UTF-32 sanılmamalı");
+        assert_eq!(manifest.rows[0].court.as_deref(), Some("Yargıtay"));
     }
 
     /// Ölçülen kusur (F12-T06 genişletmesi 11): Excel/LibreOffice CSV'nin ilk
