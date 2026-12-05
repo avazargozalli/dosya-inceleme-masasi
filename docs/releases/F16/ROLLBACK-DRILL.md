@@ -411,3 +411,30 @@ ayıklama derlemesinde; Windows'ta `-journal` semantiği ve gerçek Tauri
 penceresi/görsel QA **insan bekliyor**; (d) yerel ağaçta başka ajanın
 commit'siz `0069` migrasyonu vardı — tatbikat yerelde v69'da koştu; testler
 `CURRENT_SCHEMA_VERSION` kullanır, CI'da v68'de de koşar.
+
+### 2026-12-05 — üç ayak birlikte yeniden koşuldu (şema v69 çalışma ağacı)
+
+2026-12-01'de yalnız öldürme ayağı yeniden koşulmuş, imaj ayakları
+2026-11-24'teki v68 ölçümünde kalmıştı. Bu koşuda **üç ayak birlikte**
+yeniden koşuldu: `cargo test -p dim-storage --test rollback_drill` →
+**5 passed · 2 ignored · 0 failed (3,44 s)** (öldürme, sıcak günlük kapısı ve
+yardımcı çocuk testleri dâhil); `cargo test -p dim-storage --test
+rollback_drill -- --ignored --nocapture` → **2 passed · 0 failed (3,26 s)**.
+
+- **Gerçek disk dolması (8 MB APFS imajı):** kasa **1.089.536 bayt**, yedek
+  **1.077.248 bayt**, imaj 48 KiB boşlukla dolduruldu (**4.784.128 bayt**) →
+  `rollback_vault` **`E_DISK_FULL`**; kasa bayt bayt değişmedi (test
+  assertion); dolu diskte `Database::open` **`E_DB_IO`**; ürünün
+  geçici/güvenlik artığı kalmadı; yer açılınca kasa **301** kayıtla açıldı,
+  aynı çağrı **300** kayda döndü, güvenlik kopyası **1.089.536 bayt**.
+- **`linked = false` (32 MB exFAT):** ön koşul `hard_link_or_copy` **`false`**;
+  kasa **884.736 bayt**, yedek **872.448 bayt**, güvenlik kopyası **884.736
+  bayt** kasanın baytlarıyla birebir; yedek tükenmedi; ürünün `.rollback-`
+  artığı kalmadı; geri konan kasa açıldı, şema güncel (**v69**).
+- **Dürüst not:** Bu bir **yeniden koşum**dur — tatbikat kodu ve ürün geri
+  dönüş yolu 2026-11-24'e göre değişmedi; yeni davranış kanıtı değil.
+  Koşum **çalışma ağacında v69'da** yapıldı (başka ajanın commit'siz `0069`
+  migrasyonu; commit'li HEAD v68). Kasa/yedek baytları 2026-11-24 v68
+  ölçümüyle **aynen aynı** (1.089.536 / 1.077.248; exFAT 884.736), `0069`
+  sayfa büyütmüyor. Sınırlar aynı: yerel imajlar, macOS/APFS; Windows, ağ
+  birimi, uyku/uyanma ve görsel QA **insan bekliyor**.
